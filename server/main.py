@@ -307,6 +307,11 @@ class ReplyRequest(BaseModel):
     action: Optional[str] = None
 
 
+class ProgressRequest(BaseModel):
+    id: str = Field(min_length=1)
+    status: str = Field(min_length=1, max_length=100)
+
+
 class AckRequest(BaseModel):
     id: Optional[str] = None
     ids: Optional[List[str]] = None
@@ -582,6 +587,7 @@ async def reply_item(
             raise HTTPException(status_code=409, detail="이미 답변이 완료된 항목입니다.")
 
         item["status"] = "done"
+        item["progress"] = None
         item["reply"] = reply
         item["replied_at"] = _now_iso()
 
@@ -591,6 +597,30 @@ async def reply_item(
         _save_items(items)
 
     return {"ok": True, "item": item, "next_item": next_item}
+
+
+@app.post("/api/muse-chat/progress")
+async def progress_item(
+    body: ProgressRequest,
+    authorization: Optional[str] = Header(default=None),
+    x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
+) -> Dict[str, Any]:
+    """답변 전에 진행 상태를 짧게 표시한다 (예: 검색 중, 가격 확인 중)."""
+    require_auth(authorization, x_api_key)
+    status = body.status.strip()
+    if not status:
+        raise HTTPException(status_code=400, detail="상태가 비어 있습니다.")
+    with _storage_lock:
+        items = _load_items()
+        item = next((value for value in items if value.get("id") == body.id), None)
+        if item is None:
+            raise HTTPException(status_code=404, detail="항목을 찾을 수 없습니다.")
+        if item.get("status") == "done":
+            raise HTTPException(status_code=409, detail="이미 답변이 완료된 항목입니다.")
+        item["progress"] = status
+        item["progress_at"] = _now_iso()
+        _save_items(items)
+    return {"ok": True, "id": body.id, "progress": status}
 
 
 @app.get("/api/muse-chat/replies")
