@@ -859,24 +859,31 @@
 
     async function pollDirectives() {
       try {
-        const data = await apiFetch("/api/muse-chat/replies?include_acked=true");
+        const data = await apiFetch("/api/agent-chat/feed");
         const items = (data.items || []).filter(i => !i.meeting_id).reverse();
         const listEl = document.getElementById("directiveList");
         listEl.innerHTML = "";
         const toAck = [];
 
         items.forEach(item => {
-          if (!item.acked) toAck.push(item.id);
+          const isDone = item.status === "done";
+          if (isDone && !item.acked) toAck.push(item.id);
           const card = document.createElement("div");
           card.className = "directive-card";
           const who = item.source === "pickle" ? "🟢 피클 AI" : "🟣 메타 뮤즈";
+          const stateText = isDone
+            ? (item.acked ? "확인됨" : "새 답변")
+            : `⏳ ${escapeHtml(item.progress || "대기 중")}`;
+          const answerHtml = isDone
+            ? `<div class="directive-a">${escapeHtml(item.reply || "")}</div>`
+            : `<div class="directive-a">⏳ ${escapeHtml(item.progress || "대기 중")}…</div>`;
           card.innerHTML = `
             <div class="directive-meta">
               <span>${who}</span>
-              <span>${item.acked ? "확인됨" : "새 답변"}</span>
+              <span>${stateText}</span>
             </div>
             <div class="directive-q">Q. ${escapeHtml(item.message)}</div>
-            <div class="directive-a">${escapeHtml(item.reply || "")}</div>
+            ${answerHtml}
           `;
           listEl.appendChild(card);
         });
@@ -978,9 +985,10 @@
         const area = document.getElementById("feedArea");
         area.innerHTML = "";
 
-        const hasPending = items.some(i => i.status === "pending");
-        document.getElementById("roomStatusText").innerText = hasPending
-          ? "⏳ 다음 답변을 기다려요"
+        const pendingItems = items.filter(i => i.status === "pending");
+        const latestPending = pendingItems[pendingItems.length - 1];
+        document.getElementById("roomStatusText").innerText = latestPending
+          ? `⏳ ${latestPending.progress || "다음 답변을 기다려요"}`
           : "✅ 동기화 완료 (28초 주기)";
 
         items.forEach(item => {
@@ -1006,6 +1014,25 @@
             relay.dataset.id = item.id;
             relay.innerText = `🤝 회의 ${item.turn_index}/${item.max_turns} · ${targetLabel}에게 전달 중`;
             area.appendChild(relay);
+          }
+
+          if (item.status === "pending") {
+            const isPickle = item.source === "pickle";
+            const cls = isPickle ? "pickle" : "muse";
+            const avatarChar = isPickle ? "P" : "M";
+            const nameText = isPickle ? "피클 AI" : "메타 뮤즈";
+            const aiRow = document.createElement("div");
+            aiRow.className = "msg-row ai";
+            aiRow.dataset.id = item.id;
+            aiRow.innerHTML = `
+              <div class="ai-header">
+                <div class="avatar ${cls}">${avatarChar}</div>
+                <span class="sender-name">${nameText}</span>
+                ${turnBadge}
+              </div>
+              <div class="bubble ${cls}">⏳ ${escapeHtml(item.progress || "생각 중")}…</div>
+            `;
+            area.appendChild(aiRow);
           }
 
           if (item.status === "done" && item.reply) {
