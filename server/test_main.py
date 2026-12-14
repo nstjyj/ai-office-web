@@ -1,0 +1,290 @@
+import os
+
+# main을 import하기 전에 테스트용 기본 환경변수를 준비한다.
+os.environ.setdefault("RELAY_SHARED_KEY", "test-shared-key")
+os.environ.setdefault("GOOGLE_CLIENT_ID", "test-google-client-id")
+os.environ.setdefault("ALLOWED_EMAILS", "owner@example.com")
+os.environ.setdefault("SESSION_SECRET", "test-session-secret")
+os.environ.setdefault("CORS_ORIGINS", "https://nstjyj.github.io")
+
+import pytest
+from fastapi.testclient import TestClient
+
+import main
+
+
+API_HEADERS = {"X-API-Key": "test-shared-key"}
+
+
+@pytest.fixture()
+def client(tmp_path, monkeypatch):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("UPLOAD_DIR", str(tmp_path / "uploads"))
+    monkeypatch.setenv("RELAY_SHARED_KEY", "test-shared-key")
+    monkeypatch.setenv("GOOGLE_CLIENT_ID", "test-google-client-id")
+    monkeypatch.setenv("ALLOWED_EMAILS", "owner@example.com, second@example.com")
+    monkeypatch.setenv("SESSION_SECRET", "test-session-secret")
+    with main._rate_lock:
+        main._rate_buckets.clear()
+    with TestClient(main.app) as test_client:
+        yield test_client
+
+
+def session_headers(email="owner@example.com"):
+    token = main.create_session_token(email, "테스트 사용자")
+    return {"Authorization": f"Bearer {token}"}
+
+
+def test_health(client):
+    response = client.get("/health")
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok"}
+
+
+def test_auth_rejected_without_credentials(client):
+    response = client.post(
+        "/api/muse-chat/send", json={"message": "안녕", "source": "web"}
+    )
+    assert response.status_code == 401
+
+    response = client.get(
+        "/api/muse-chat/signal", headers={"X-API-Key": "wrong-key"}
+    )
+    assert response.status_code == 401
+
+
+def test_google_login_with_mock(client, monkeypatch):
+    monkeypatch.setattr(
+        main,
+        "verify_google_id_token",
+        lambda token: {
+            "email": "owner@example.com",
+            "email_verified": True,
+            "name": "소유자",
+        },
+    )
+    response = client.post("/api/auth/google", json={"id_token": "mock-token"})
+    assert response.status_code == 200
+    data = response.json()
+    assert data["email"] == "owner@example.com"
+    assert data["name"] == "소유자"
+    assert data["expires_in"] == 86400
+    assert main.verify_session_token(data["session_token"])["email"] == "owner@example.com"
+
+
+def test_google_login_rejects_unallowed_email(client, monkeypatch):
+    monkeypatch.setattr(
+        main,
+        "verify_google_id_token",
+        lambda token: {
+            "email": "stranger@example.com",
+            "email_verified": True,
+            "name": "낯선 사람",
+        },
+    )
+    response = client.post("/api/auth/google", json={"id_token": "mock-token"})
+    assert response.status_code == 403
+
+
+def test_send_signal_pending_reply_replies_ack(client):
+    response = client.post(
+        "/api/muse-chat/send",
+        headers=API_HEADERS,
+        json={"message": "가격 알려줘", "source": "web", "meeting_turns": 1},
+    )
+    assert response.status_code == 200
+    item = response.json()["item"]
+    assert len(item["id"]) == 12
+    assert item["status"] == "pending"
+    assert item["source"] == "web"
+    assert item["meeting_id"] is None
+
+    signal = client.get(
+        "/api/muse-chat/signal", headers=API_HEADERS, params={"source": "web"}
+    )
+    assert signal.json() == {"has_pending": True, "count": 1, "sources": ["web"]}
+
+    pending = client.get(
+        "/api/muse-chat/pending", headers=API_HEADERS, params={"source": "web"}
+    )
+    assert [value["id"] for value in pending.json()["items"]] == [item["id"]]
+
+    reply = client.post(
+        "/api/muse-chat/reply",
+        headers=API_HEADERS,
+        json={"id": item["id"], "reply": "답변입니다."},
+    )
+    assert reply.status_code == 200
+    assert reply.json()["item"]["status"] == "done"
+    assert reply.json()["next_item"] is None
+
+    signal_after = client.get("/api/muse-chat/signal", headers=API_HEADERS)
+    assert signal_after.json() == {"has_pending": False, "count": 0, "sources": []}
+
+    replies = client.get("/api/muse-chat/replies", headers=API_HEADERS)
+    assert [value["id"] for value in replies.json()["items"]] == [item["id"]]
+    assert replies.json()["items"][0]["reply"] == "답변입니다."
+
+    ack = client.post(
+        "/api/muse-chat/ack", headers=API_HEADERS, json={"ids": [item["id"]]}
+    )
+    assert ack.json() == {"ok": True, "acked": 1}
+
+    replies_after_ack = client.get("/api/muse-chat/replies", headers=API_HEADERS)
+    assert replies_after_ack.json()["items"] == []
+
+    replies_include_acked = client.get(
+        "/api/muse-chat/replies",
+        headers=API_HEADERS,
+        params={"include_acked": "true"},
+    )
+    assert len(replies_include_acked.json()["items"]) == 1
+    assert replies_include_acked.json()["items"][0]["acked"] is True
+
+
+def test_agent_room_single_turn_is_for_muse(client):
+    response = client.post(
+        "/api/muse-chat/send",
+        headers=session_headers(),
+        json={"message": "한 번만 답해줘", "source": "agent-room", "meeting_turns": 1},
+    )
+    item = response.json()["item"]
+    assert item["source"] == "agent-room"
+    assert item["meeting_id"] is None
+    assert item["max_turns"] == 1
+
+
+def test_automatic_meeting_alternates_for_four_turns(client):
+    response = client.post(
+        "/api/muse-chat/send",
+        headers=session_headers(),
+        json={
+            "message": "신제품 가격을 정하자",
+            "source": "agent-room",
+            "meeting_turns": 4,
+        },
+    )
+    assert response.status_code == 200
+    current = response.json()["item"]
+    assert current["source"] == "pickle"
+    assert current["turn_index"] == 1
+    assert current["max_turns"] == 4
+    assert current["message"] == "[자동 회의 1/4] 신제품 가격을 정하자"
+    meeting_id = current["meeting_id"]
+    assert meeting_id
+
+    expected_sources = ["agent-room", "pickle", "agent-room"]
+    for turn in range(1, 5):
+        pending = client.get(
+            "/api/muse-chat/pending",
+            headers=API_HEADERS,
+            params={"source": current["source"]},
+        ).json()["items"]
+        assert [item["id"] for item in pending] == [current["id"]]
+
+        reply = client.post(
+            "/api/muse-chat/reply",
+            headers=API_HEADERS,
+            json={"id": current["id"], "reply": f"{turn}턴 의견입니다."},
+        )
+        assert reply.status_code == 200
+        next_item = reply.json()["next_item"]
+        if turn < 4:
+            assert next_item["meeting_id"] == meeting_id
+            assert next_item["turn_index"] == turn + 1
+            assert next_item["source"] == expected_sources[turn - 1]
+            assert next_item["message"].startswith(
+                f"[자동 회의 {turn + 1}/4] 신제품 가격을 정하자"
+            )
+            assert f"{turn}턴 의견입니다." in next_item["message"]
+            current = next_item
+        else:
+            assert next_item is None
+
+    feed = client.get("/api/agent-chat/feed", headers=API_HEADERS).json()["items"]
+    assert len(feed) == 4
+    assert [item["turn_index"] for item in feed] == [1, 2, 3, 4]
+    assert [item["source"] for item in feed] == [
+        "pickle",
+        "agent-room",
+        "pickle",
+        "agent-room",
+    ]
+    assert all(item["status"] == "done" for item in feed)
+
+
+def test_upload_and_download_with_session_and_api_key(client):
+    upload = client.post(
+        "/api/files/upload",
+        headers=session_headers(),
+        files={"file": ("사진.png", b"fake-png-bytes", "image/png")},
+    )
+    assert upload.status_code == 200
+    data = upload.json()
+    assert data["filename"] == "사진.png"
+    assert data["size"] == len(b"fake-png-bytes")
+    assert data["content_type"] == "image/png"
+    assert data["url"] == f"/api/files/{data['id']}"
+
+    by_session = client.get(data["url"], headers=session_headers())
+    assert by_session.status_code == 200
+    assert by_session.content == b"fake-png-bytes"
+
+    by_api_key = client.get(data["url"], headers=API_HEADERS)
+    assert by_api_key.status_code == 200
+    assert by_api_key.content == b"fake-png-bytes"
+
+    without_auth = client.get(data["url"])
+    assert without_auth.status_code == 401
+
+
+def test_upload_requires_session_not_api_key(client):
+    response = client.post(
+        "/api/files/upload",
+        headers=API_HEADERS,
+        files={"file": ("memo.txt", b"hello", "text/plain")},
+    )
+    assert response.status_code == 401
+
+
+def test_upload_rejects_bad_extension_and_oversize(client, monkeypatch):
+    bad = client.post(
+        "/api/files/upload",
+        headers=session_headers(),
+        files={"file": ("run.exe", b"nope", "application/octet-stream")},
+    )
+    assert bad.status_code == 400
+
+    monkeypatch.setattr(main, "MAX_FILE_SIZE", 4)
+    oversize = client.post(
+        "/api/files/upload",
+        headers=session_headers(),
+        files={"file": ("memo.txt", b"12345", "text/plain")},
+    )
+    assert oversize.status_code == 413
+
+
+def test_cors_preflight(client):
+    response = client.options(
+        "/api/muse-chat/send",
+        headers={
+            "Origin": "https://nstjyj.github.io",
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "authorization,content-type,x-api-key",
+        },
+    )
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == "https://nstjyj.github.io"
+    allowed_headers = response.headers["access-control-allow-headers"].lower()
+    assert "authorization" in allowed_headers
+    assert "content-type" in allowed_headers
+    assert "x-api-key" in allowed_headers
+
+
+def test_rate_limit_returns_429_with_retry_after(client, monkeypatch):
+    monkeypatch.setattr(main, "RATE_LIMIT_PER_MINUTE", 2)
+    assert client.get("/api/muse-chat/signal", headers=API_HEADERS).status_code == 200
+    assert client.get("/api/muse-chat/signal", headers=API_HEADERS).status_code == 200
+    response = client.get("/api/muse-chat/signal", headers=API_HEADERS)
+    assert response.status_code == 429
+    assert int(response.headers["retry-after"]) >= 1

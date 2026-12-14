@@ -1,0 +1,743 @@
+"""AI 비서실 릴레이 서버.
+
+기존 프론트엔드와 뮤즈/피클 폴링이 사용하는 API를 재현하고,
+파일·사진 업로드/다운로드 기능을 추가한 FastAPI 앱이다.
+
+비밀값은 모두 환경변수로만 받는다.
+- RELAY_SHARED_KEY: 뮤즈/피클이 X-API-Key 헤더로 보내는 기존 공유 키
+- GOOGLE_CLIENT_ID: Google 로그인 OAuth 클라이언트 ID
+- ALLOWED_EMAILS: 로그인 허용 이메일(쉼표 구분)
+- SESSION_SECRET: 세션 토큰 HMAC 서명 키
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+import json
+import os
+import re
+import threading
+import time
+import uuid
+from collections import defaultdict, deque
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Deque, Dict, List, Literal, Optional
+
+from fastapi import FastAPI, File, Header, HTTPException, Query, Request, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse
+from pydantic import BaseModel, Field
+
+try:  # 테스트에서 verify_google_id_token을 목으로 교체할 수 있게 분리한다.
+    from google.auth.transport import requests as google_requests
+    from google.oauth2 import id_token as google_id_token
+except Exception:  # pragma: no cover - 의존성이 없을 때의 방어 코드
+    google_requests = None  # type: ignore[assignment]
+    google_id_token = None  # type: ignore[assignment]
+
+
+SESSION_TTL_SECONDS = 86400
+MAX_FILE_SIZE = 10 * 1024 * 1024
+UPLOAD_CHUNK_SIZE = 1024 * 1024
+ALLOWED_EXTENSIONS = {
+    ".jpg",
+    ".jpeg",
+    ".png",
+    ".gif",
+    ".webp",
+    ".heic",
+    ".pdf",
+    ".txt",
+    ".md",
+    ".csv",
+    ".json",
+    ".xlsx",
+    ".xls",
+    ".docx",
+    ".pptx",
+    ".zip",
+}
+RATE_LIMIT_PER_MINUTE = 120
+RATE_LIMIT_WINDOW_SECONDS = 60
+
+Source = Literal["web", "agent-room", "pickle"]
+
+_storage_lock = threading.RLock()
+_rate_lock = threading.Lock()
+_rate_buckets: Dict[str, Deque[float]] = defaultdict(deque)
+
+
+# ---------------------------------------------------------------------------
+# 환경변수와 저장 경로
+# ---------------------------------------------------------------------------
+
+
+def _env(name: str, default: str = "") -> str:
+    return os.environ.get(name, default).strip()
+
+
+def _data_dir() -> Path:
+    path = Path(_env("DATA_DIR", "./data")).expanduser().resolve()
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def _upload_dir() -> Path:
+    path = Path(_env("UPLOAD_DIR", "./uploads")).expanduser().resolve()
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def _items_path() -> Path:
+    return _data_dir() / "items.json"
+
+
+def _upload_index_path() -> Path:
+    return _upload_dir() / "index.json"
+
+
+def _atomic_write_json(path: Path, data: Any) -> None:
+    """같은 폴더의 임시 파일에 쓴 뒤 교체해 부분 쓰기를 방지한다."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
+    try:
+        tmp_path.write_text(
+            json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+        tmp_path.replace(path)
+    finally:
+        tmp_path.unlink(missing_ok=True)
+
+
+def _read_json(path: Path, default: Any) -> Any:
+    if not path.exists():
+        return default
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return default
+
+
+def _load_items() -> List[Dict[str, Any]]:
+    data = _read_json(_items_path(), {"items": []})
+    if isinstance(data, dict) and isinstance(data.get("items"), list):
+        return [item for item in data["items"] if isinstance(item, dict)]
+    if isinstance(data, list):  # 혹시 모를 단순 리스트 형식도 읽는다.
+        return [item for item in data if isinstance(item, dict)]
+    return []
+
+
+def _save_items(items: List[Dict[str, Any]]) -> None:
+    _atomic_write_json(_items_path(), {"items": items})
+
+
+def _load_upload_index() -> Dict[str, Dict[str, Any]]:
+    data = _read_json(_upload_index_path(), {})
+    if not isinstance(data, dict):
+        return {}
+    return {str(key): value for key, value in data.items() if isinstance(value, dict)}
+
+
+def _save_upload_index(index: Dict[str, Dict[str, Any]]) -> None:
+    _atomic_write_json(_upload_index_path(), index)
+
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _new_item_id(existing_ids: set[str]) -> str:
+    while True:
+        item_id = uuid.uuid4().hex[:12]
+        if item_id not in existing_ids:
+            return item_id
+
+
+# ---------------------------------------------------------------------------
+# 세션 토큰과 인증
+# ---------------------------------------------------------------------------
+
+
+def _b64url_encode(raw: bytes) -> str:
+    return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+
+
+def _b64url_decode(value: str) -> bytes:
+    padding = "=" * (-len(value) % 4)
+    return base64.urlsafe_b64decode(value + padding)
+
+
+def _session_secret() -> bytes:
+    secret = _env("SESSION_SECRET")
+    if not secret:
+        raise HTTPException(
+            status_code=500, detail="서버 SESSION_SECRET 환경변수가 설정되지 않았습니다."
+        )
+    return secret.encode("utf-8")
+
+
+def create_session_token(email: str, name: str = "") -> str:
+    now = int(time.time())
+    payload = {
+        "sub": email,
+        "email": email,
+        "name": name,
+        "iat": now,
+        "exp": now + SESSION_TTL_SECONDS,
+    }
+    payload_part = _b64url_encode(
+        json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    )
+    signature = hmac.new(
+        _session_secret(), payload_part.encode("ascii"), hashlib.sha256
+    ).digest()
+    return f"{payload_part}.{_b64url_encode(signature)}"
+
+
+def verify_session_token(token: str) -> Optional[Dict[str, Any]]:
+    """유효하면 세션 payload를, 아니면 None을 반환한다."""
+    if not token or token.count(".") != 1:
+        return None
+    payload_part, signature_part = token.split(".", 1)
+    try:
+        expected = hmac.new(
+            _session_secret(), payload_part.encode("ascii"), hashlib.sha256
+        ).digest()
+        provided = _b64url_decode(signature_part)
+    except (HTTPException, ValueError):
+        return None
+    if not hmac.compare_digest(provided, expected):
+        return None
+    try:
+        payload = json.loads(_b64url_decode(payload_part).decode("utf-8"))
+    except (ValueError, UnicodeDecodeError, json.JSONDecodeError):
+        return None
+    if not isinstance(payload, dict):
+        return None
+    if int(payload.get("exp", 0)) <= int(time.time()):
+        return None
+    if not payload.get("email"):
+        return None
+    return payload
+
+
+def _bearer_payload(authorization: Optional[str]) -> Optional[Dict[str, Any]]:
+    if not authorization:
+        return None
+    scheme, _, token = authorization.partition(" ")
+    if scheme.lower() != "bearer" or not token.strip():
+        return None
+    return verify_session_token(token.strip())
+
+
+def _has_valid_api_key(x_api_key: Optional[str]) -> bool:
+    expected = _env("RELAY_SHARED_KEY")
+    if not expected or not x_api_key:
+        return False
+    return hmac.compare_digest(x_api_key, expected)
+
+
+def require_auth(
+    authorization: Optional[str], x_api_key: Optional[str]
+) -> Dict[str, Any]:
+    """브라우저 세션 또는 뮤즈/피클 API 키 중 하나로 인증한다."""
+    payload = _bearer_payload(authorization)
+    if payload:
+        return {"type": "session", "email": payload["email"], "name": payload.get("name", "")}
+    if _has_valid_api_key(x_api_key):
+        return {"type": "api_key", "email": "", "name": ""}
+    raise HTTPException(status_code=401, detail="인증이 필요합니다.")
+
+
+def require_session(authorization: Optional[str]) -> Dict[str, Any]:
+    payload = _bearer_payload(authorization)
+    if not payload:
+        raise HTTPException(status_code=401, detail="로그인이 필요합니다.")
+    return payload
+
+
+def verify_google_id_token(token: str) -> Dict[str, Any]:
+    """Google ID 토큰을 검증한다. 테스트에서는 이 함수를 목으로 교체한다."""
+    client_id = _env("GOOGLE_CLIENT_ID")
+    if not client_id:
+        raise HTTPException(
+            status_code=500, detail="서버 GOOGLE_CLIENT_ID 환경변수가 설정되지 않았습니다."
+        )
+    if google_id_token is None or google_requests is None:
+        raise HTTPException(status_code=500, detail="Google 인증 라이브러리를 사용할 수 없습니다.")
+    try:
+        claims = google_id_token.verify_oauth2_token(
+            token, google_requests.Request(), client_id
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=401, detail="Google 로그인 토큰이 유효하지 않습니다.") from exc
+    if not isinstance(claims, dict):
+        raise HTTPException(status_code=401, detail="Google 로그인 토큰이 유효하지 않습니다.")
+    return claims
+
+
+# ---------------------------------------------------------------------------
+# 요청 모델
+# ---------------------------------------------------------------------------
+
+
+class GoogleAuthRequest(BaseModel):
+    id_token: str = Field(min_length=1)
+
+
+class SendRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=4000)
+    source: Source = "web"
+    meeting_turns: int = Field(default=1, ge=1, le=10)
+
+
+class ReplyRequest(BaseModel):
+    id: str = Field(min_length=1)
+    reply: str = Field(min_length=1, max_length=8000)
+
+
+class AckRequest(BaseModel):
+    id: Optional[str] = None
+    ids: Optional[List[str]] = None
+
+
+# ---------------------------------------------------------------------------
+# 앱과 미들웨어
+# ---------------------------------------------------------------------------
+
+app = FastAPI(title="AI Office Relay")
+
+
+def _cors_origins() -> List[str]:
+    raw = _env("CORS_ORIGINS", "https://nstjyj.github.io")
+    origins = [origin.strip().rstrip("/") for origin in raw.split(",") if origin.strip()]
+    return origins or ["https://nstjyj.github.io"]
+
+
+@app.middleware("http")
+async def rate_limit_middleware(request: Request, call_next):
+    # Render 헬스 체크와 CORS preflight는 제한하지 않는다.
+    if request.url.path == "/health" or request.method == "OPTIONS":
+        return await call_next(request)
+
+    forwarded_for = request.headers.get("x-forwarded-for", "")
+    client_ip = forwarded_for.split(",", 1)[0].strip() if forwarded_for else ""
+    if not client_ip:
+        client_ip = request.client.host if request.client else "unknown"
+
+    now = time.monotonic()
+    with _rate_lock:
+        bucket = _rate_buckets[client_ip]
+        cutoff = now - RATE_LIMIT_WINDOW_SECONDS
+        while bucket and bucket[0] <= cutoff:
+            bucket.popleft()
+        if len(bucket) >= RATE_LIMIT_PER_MINUTE:
+            retry_after = max(1, int(bucket[0] + RATE_LIMIT_WINDOW_SECONDS - now) + 1)
+            return JSONResponse(
+                status_code=429,
+                content={"detail": "요청이 너무 많습니다. 잠시 후 다시 시도해 주세요."},
+                headers={"Retry-After": str(retry_after)},
+            )
+        bucket.append(now)
+
+    return await call_next(request)
+
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=_cors_origins(),
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "X-API-Key"],
+)
+
+
+# ---------------------------------------------------------------------------
+# 항목 생성과 자동회의
+# ---------------------------------------------------------------------------
+
+
+def _make_item(
+    *,
+    existing_ids: set[str],
+    message: str,
+    source: str,
+    meeting_id: Optional[str],
+    turn_index: int,
+    max_turns: int,
+) -> Dict[str, Any]:
+    item = {
+        "id": _new_item_id(existing_ids),
+        "message": message,
+        "source": source,
+        "status": "pending",
+        "reply": None,
+        "acked": False,
+        "meeting_id": meeting_id,
+        "turn_index": turn_index,
+        "max_turns": max_turns,
+        "created_at": _now_iso(),
+        "replied_at": None,
+    }
+    existing_ids.add(item["id"])
+    return item
+
+
+def _meeting_topic(message: str) -> str:
+    first_line = message.splitlines()[0] if message else ""
+    topic = re.sub(r"^\[자동 회의 \d+/\d+\]\s*", "", first_line).strip()
+    return topic or message.strip()
+
+
+def _next_meeting_item(
+    items: List[Dict[str, Any]], completed: Dict[str, Any]
+) -> Optional[Dict[str, Any]]:
+    meeting_id = completed.get("meeting_id")
+    max_turns = int(completed.get("max_turns") or 1)
+    turn_index = int(completed.get("turn_index") or 1)
+    if not meeting_id or max_turns < 2 or turn_index >= max_turns:
+        return None
+
+    next_turn = turn_index + 1
+    # 1턴 피클, 2턴 뮤즈(agent-room), 이후 번갈아 진행한다.
+    next_source = "pickle" if next_turn % 2 == 1 else "agent-room"
+    topic = _meeting_topic(str(completed.get("message") or ""))
+    previous_reply = str(completed.get("reply") or "").strip()
+    message = (
+        f"[자동 회의 {next_turn}/{max_turns}] {topic}\n\n"
+        f"직전 답변:\n{previous_reply}\n\n"
+        "위 의견을 이어받아 보완하거나 반박하며 논의를 진행해 주세요. "
+        "새 안건을 만들지 말고 원래 주제에 집중해 주세요."
+    )
+    # 메시지 길이 제한을 넘는 인용은 뒤쪽을 줄여 핵심 흐름을 유지한다.
+    if len(message) > 4000:
+        overflow = len(message) - 4000
+        keep = max(0, len(previous_reply) - overflow - 20)
+        shortened_reply = previous_reply[:keep] + "\n...(이하 생략)"
+        message = (
+            f"[자동 회의 {next_turn}/{max_turns}] {topic}\n\n"
+            f"직전 답변:\n{shortened_reply}\n\n"
+            "위 의견을 이어받아 보완하거나 반박하며 논의를 진행해 주세요. "
+            "새 안건을 만들지 말고 원래 주제에 집중해 주세요."
+        )
+
+    existing_ids = {str(item.get("id")) for item in items}
+    return _make_item(
+        existing_ids=existing_ids,
+        message=message,
+        source=next_source,
+        meeting_id=str(meeting_id),
+        turn_index=next_turn,
+        max_turns=max_turns,
+    )
+
+
+# ---------------------------------------------------------------------------
+# 기본/인증 API
+# ---------------------------------------------------------------------------
+
+
+@app.get("/health")
+async def health() -> Dict[str, str]:
+    return {"status": "ok"}
+
+
+@app.post("/api/auth/google")
+async def auth_google(body: GoogleAuthRequest) -> Dict[str, Any]:
+    claims = verify_google_id_token(body.id_token)
+    email = str(claims.get("email") or "").strip()
+    email_verified = claims.get("email_verified")
+    if not email or email_verified not in (True, "true", "True", 1):
+        raise HTTPException(status_code=401, detail="이메일이 확인된 Google 계정이 필요합니다.")
+
+    allowed = {
+        value.strip().lower()
+        for value in _env("ALLOWED_EMAILS").split(",")
+        if value.strip()
+    }
+    if not allowed:
+        raise HTTPException(
+            status_code=500, detail="서버 ALLOWED_EMAILS 환경변수가 설정되지 않았습니다."
+        )
+    if email.lower() not in allowed:
+        raise HTTPException(status_code=403, detail="허용되지 않은 계정입니다.")
+
+    name = str(claims.get("name") or "")
+    return {
+        "session_token": create_session_token(email, name),
+        "email": email,
+        "name": name,
+        "expires_in": SESSION_TTL_SECONDS,
+    }
+
+
+# ---------------------------------------------------------------------------
+# 릴레이 API
+# ---------------------------------------------------------------------------
+
+
+@app.post("/api/muse-chat/send")
+async def send_message(
+    body: SendRequest,
+    authorization: Optional[str] = Header(default=None),
+    x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
+) -> Dict[str, Any]:
+    require_auth(authorization, x_api_key)
+    message = body.message.strip()
+    if not message:
+        raise HTTPException(status_code=400, detail="메시지가 비어 있습니다.")
+
+    with _storage_lock:
+        items = _load_items()
+        existing_ids = {str(item.get("id")) for item in items}
+
+        if body.source == "agent-room" and body.meeting_turns >= 2:
+            meeting_id = uuid.uuid4().hex[:12]
+            item = _make_item(
+                existing_ids=existing_ids,
+                message=f"[자동 회의 1/{body.meeting_turns}] {message}",
+                source="pickle",
+                meeting_id=meeting_id,
+                turn_index=1,
+                max_turns=body.meeting_turns,
+            )
+        else:
+            item = _make_item(
+                existing_ids=existing_ids,
+                message=message,
+                source=body.source,
+                meeting_id=None,
+                turn_index=1,
+                max_turns=1,
+            )
+
+        items.append(item)
+        _save_items(items)
+
+    return {"ok": True, "item": item}
+
+
+@app.get("/api/muse-chat/signal")
+async def signal(
+    source: Optional[Source] = Query(default=None),
+    authorization: Optional[str] = Header(default=None),
+    x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
+) -> Dict[str, Any]:
+    require_auth(authorization, x_api_key)
+    with _storage_lock:
+        pending = [item for item in _load_items() if item.get("status") == "pending"]
+    if source:
+        pending = [item for item in pending if item.get("source") == source]
+    sources = sorted({str(item.get("source")) for item in pending if item.get("source")})
+    return {"has_pending": bool(pending), "count": len(pending), "sources": sources}
+
+
+@app.get("/api/muse-chat/pending")
+async def pending_items(
+    source: Optional[Source] = Query(default=None),
+    authorization: Optional[str] = Header(default=None),
+    x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
+) -> Dict[str, Any]:
+    require_auth(authorization, x_api_key)
+    with _storage_lock:
+        items = [item for item in _load_items() if item.get("status") == "pending"]
+    if source:
+        items = [item for item in items if item.get("source") == source]
+    return {"items": items}
+
+
+@app.post("/api/muse-chat/reply")
+async def reply_item(
+    body: ReplyRequest,
+    authorization: Optional[str] = Header(default=None),
+    x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
+) -> Dict[str, Any]:
+    require_auth(authorization, x_api_key)
+    reply = body.reply.strip()
+    if not reply:
+        raise HTTPException(status_code=400, detail="답변이 비어 있습니다.")
+
+    with _storage_lock:
+        items = _load_items()
+        item = next((value for value in items if value.get("id") == body.id), None)
+        if item is None:
+            raise HTTPException(status_code=404, detail="항목을 찾을 수 없습니다.")
+        if item.get("status") == "done":
+            raise HTTPException(status_code=409, detail="이미 답변이 완료된 항목입니다.")
+
+        item["status"] = "done"
+        item["reply"] = reply
+        item["replied_at"] = _now_iso()
+
+        next_item = _next_meeting_item(items, item)
+        if next_item is not None:
+            items.append(next_item)
+        _save_items(items)
+
+    return {"ok": True, "item": item, "next_item": next_item}
+
+
+@app.get("/api/muse-chat/replies")
+async def replies(
+    include_acked: bool = Query(default=False),
+    authorization: Optional[str] = Header(default=None),
+    x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
+) -> Dict[str, Any]:
+    require_auth(authorization, x_api_key)
+    with _storage_lock:
+        items = [item for item in _load_items() if item.get("status") == "done"]
+    if not include_acked:
+        items = [item for item in items if not item.get("acked")]
+    return {"items": items}
+
+
+@app.post("/api/muse-chat/ack")
+async def ack_items(
+    body: AckRequest,
+    authorization: Optional[str] = Header(default=None),
+    x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
+) -> Dict[str, Any]:
+    require_auth(authorization, x_api_key)
+    ids = list(body.ids or [])
+    if body.id:
+        ids.append(body.id)
+    # 순서를 유지하면서 중복 제거
+    unique_ids = list(dict.fromkeys(ids))
+    if not unique_ids:
+        raise HTTPException(status_code=400, detail="확인할 항목 id가 필요합니다.")
+
+    acked_count = 0
+    with _storage_lock:
+        items = _load_items()
+        wanted = set(unique_ids)
+        for item in items:
+            if item.get("id") in wanted and item.get("status") == "done":
+                if not item.get("acked"):
+                    item["acked"] = True
+                    acked_count += 1
+        _save_items(items)
+
+    return {"ok": True, "acked": acked_count}
+
+
+@app.get("/api/agent-chat/feed")
+async def agent_chat_feed(
+    authorization: Optional[str] = Header(default=None),
+    x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
+) -> Dict[str, Any]:
+    require_auth(authorization, x_api_key)
+    with _storage_lock:
+        items = _load_items()
+    return {"items": items[-100:]}
+
+
+# ---------------------------------------------------------------------------
+# 파일 업로드/다운로드 API
+# ---------------------------------------------------------------------------
+
+
+def _sanitize_filename(filename: Optional[str]) -> str:
+    # 브라우저가 보낸 경로를 버리고 파일명만 남긴다.
+    name = Path((filename or "file").replace("\\", "/")).name
+    name = re.sub(r"[\x00-\x1f\x7f]", "", name).strip()
+    name = name.strip(". ")
+    return name or "file"
+
+
+@app.post("/api/files/upload")
+async def upload_file(
+    file: UploadFile = File(...),
+    authorization: Optional[str] = Header(default=None),
+) -> Dict[str, Any]:
+    payload = require_session(authorization)
+    original_name = _sanitize_filename(file.filename)
+    extension = Path(original_name).suffix.lower()
+    if extension not in ALLOWED_EXTENSIONS:
+        await file.close()
+        raise HTTPException(status_code=400, detail="허용되지 않는 파일 형식입니다.")
+
+    file_id = uuid.uuid4().hex
+    stored_name = f"{file_id}{extension}"
+    upload_dir = _upload_dir()
+    destination = (upload_dir / stored_name).resolve()
+    if upload_dir not in destination.parents:
+        await file.close()
+        raise HTTPException(status_code=400, detail="파일 경로가 올바르지 않습니다.")
+
+    size = 0
+    digest = hashlib.sha256()
+    try:
+        with destination.open("wb") as output:
+            while True:
+                chunk = await file.read(UPLOAD_CHUNK_SIZE)
+                if not chunk:
+                    break
+                size += len(chunk)
+                if size > MAX_FILE_SIZE:
+                    raise HTTPException(
+                        status_code=413, detail="파일은 10MB까지 업로드할 수 있습니다."
+                    )
+                digest.update(chunk)
+                output.write(chunk)
+    except HTTPException:
+        destination.unlink(missing_ok=True)
+        raise
+    except OSError as exc:
+        destination.unlink(missing_ok=True)
+        raise HTTPException(status_code=500, detail="파일 저장에 실패했습니다.") from exc
+    finally:
+        await file.close()
+
+    metadata = {
+        "id": file_id,
+        "filename": original_name,
+        "stored_name": stored_name,
+        "size": size,
+        "content_type": file.content_type or "application/octet-stream",
+        "sha256": digest.hexdigest(),
+        "uploaded_by": payload.get("email", ""),
+        "created_at": _now_iso(),
+    }
+    with _storage_lock:
+        index = _load_upload_index()
+        index[file_id] = metadata
+        _save_upload_index(index)
+
+    return {
+        "id": file_id,
+        "filename": original_name,
+        "size": size,
+        "content_type": metadata["content_type"],
+        "url": f"/api/files/{file_id}",
+    }
+
+
+@app.get("/api/files/{file_id}")
+async def download_file(
+    file_id: str,
+    authorization: Optional[str] = Header(default=None),
+    x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
+):
+    # 업로드는 세션만 허용하지만, 다운로드는 뮤즈/피클도 API 키로 받을 수 있다.
+    if not _has_valid_api_key(x_api_key):
+        require_session(authorization)
+
+    with _storage_lock:
+        metadata = _load_upload_index().get(file_id)
+    if not metadata:
+        raise HTTPException(status_code=404, detail="파일을 찾을 수 없습니다.")
+
+    upload_dir = _upload_dir()
+    stored_name = Path(str(metadata.get("stored_name") or "")).name
+    path = (upload_dir / stored_name).resolve()
+    if upload_dir not in path.parents or not path.is_file():
+        raise HTTPException(status_code=404, detail="파일을 찾을 수 없습니다.")
+
+    return FileResponse(
+        path,
+        media_type=str(metadata.get("content_type") or "application/octet-stream"),
+        filename=_sanitize_filename(str(metadata.get("filename") or path.name)),
+    )
