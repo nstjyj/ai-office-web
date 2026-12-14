@@ -247,6 +247,11 @@ def require_auth(
     payload = _bearer_payload(authorization)
     if payload:
         return {"type": "session", "email": payload["email"], "name": payload.get("name", "")}
+    # 일부 클라이언트는 공유 키를 Bearer 토큰으로 보낼 수 있어 함께 허용한다.
+    if authorization:
+        scheme, _, token = authorization.partition(" ")
+        if scheme.lower() == "bearer" and _has_valid_api_key(token.strip()):
+            return {"type": "api_key", "email": "", "name": ""}
     if _has_valid_api_key(x_api_key):
         return {"type": "api_key", "email": "", "name": ""}
     raise HTTPException(status_code=401, detail="인증이 필요합니다.")
@@ -297,6 +302,9 @@ class SendRequest(BaseModel):
 class ReplyRequest(BaseModel):
     id: str = Field(min_length=1)
     reply: str = Field(min_length=1, max_length=8000)
+    # 구 클라이언트가 함께 보낼 수 있는 선택 필드 (무시한다).
+    sender: Optional[str] = None
+    action: Optional[str] = None
 
 
 class AckRequest(BaseModel):
@@ -546,7 +554,12 @@ async def pending_items(
         items = [item for item in _load_items() if item.get("status") == "pending"]
     if source:
         items = [item for item in items if item.get("source") == source]
-    return {"items": items}
+    # 구 클라이언트 호환용 별칭 필드를 함께 제공한다.
+    enriched = [
+        {**item, "prompt": item.get("message", ""), "text": item.get("message", "")}
+        for item in items
+    ]
+    return {"items": enriched}
 
 
 @app.post("/api/muse-chat/reply")
