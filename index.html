@@ -222,6 +222,65 @@
       outline: none;
     }
 
+    .attach-btn {
+      padding: 10px 12px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      font-size: 15px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .file-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .file-chips:empty { display: none; }
+
+    .file-chip {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      max-width: 100%;
+      padding: 5px 8px;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      background: var(--surface);
+      font-size: 12px;
+    }
+
+    .file-chip img {
+      width: 28px;
+      height: 28px;
+      object-fit: cover;
+      border-radius: 6px;
+    }
+
+    .file-chip .file-name {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      max-width: 180px;
+    }
+
+    .file-chip button {
+      border: none;
+      background: none;
+      cursor: pointer;
+      font-size: 13px;
+      padding: 0 2px;
+    }
+
+    .upload-status {
+      font-size: 12px;
+      color: var(--text-sub);
+    }
+
+    .upload-status:empty { display: none; }
+
     .send-btn {
       padding: 10px 16px;
       border-radius: 12px;
@@ -535,7 +594,11 @@
           <button class="target-pill active-muse" id="targetMuseBtn" onclick="setTarget('web')">🟣 메타 뮤즈</button>
           <button class="target-pill" id="targetPickleBtn" onclick="setTarget('pickle')">🟢 피클 AI</button>
         </div>
+        <div class="file-chips" id="directiveFileChips"></div>
+        <div class="upload-status" id="directiveUploadStatus"></div>
         <div class="directive-input-row">
+          <button class="attach-btn" title="파일·사진 첨부" onclick="document.getElementById('directiveFileInput').click()">📎</button>
+          <input type="file" id="directiveFileInput" multiple accept="image/*,.pdf,.txt,.md,.csv,.json,.xlsx,.xls,.docx,.pptx,.zip" style="display:none" onchange="onFilesSelected('directive', this)" />
           <input type="text" id="directiveInput" placeholder="1회 질문 내용을 입력하세요..." onkeydown="if(event.key==='Enter') sendDirective()" />
           <button class="send-btn" onclick="sendDirective()">전송</button>
         </div>
@@ -568,7 +631,11 @@
           </div>
         </div>
         <div class="mode-guide" id="modeGuide"></div>
+        <div class="file-chips" id="roomFileChips"></div>
+        <div class="upload-status" id="roomUploadStatus"></div>
         <div class="input-row">
+          <button class="attach-btn" title="파일·사진 첨부" onclick="document.getElementById('roomFileInput').click()">📎</button>
+          <input type="file" id="roomFileInput" multiple accept="image/*,.pdf,.txt,.md,.csv,.json,.xlsx,.xls,.docx,.pptx,.zip" style="display:none" onchange="onFilesSelected('room', this)" />
           <input type="text" id="roomInput" placeholder="" onkeydown="if(event.key==='Enter') sendRoomMessage()" />
           <button class="send-btn" onclick="sendRoomMessage()">보내기</button>
         </div>
@@ -683,15 +750,106 @@
       pBtn.className = target === "pickle" ? "target-pill active-pickle" : "target-pill";
     }
 
+    /* 파일·사진 첨부 */
+    const MAX_FILES = 5;
+    const MAX_FILE_SIZE = 10 * 1024 * 1024;
+    const selectedFiles = { directive: [], room: [] };
+
+    function onFilesSelected(ctx, inputEl) {
+      const files = Array.from(inputEl.files || []);
+      inputEl.value = "";
+      for (const f of files) {
+        if (selectedFiles[ctx].length >= MAX_FILES) {
+          alert(`파일은 최대 ${MAX_FILES}개까지 첨부할 수 있어요.`);
+          break;
+        }
+        if (f.size > MAX_FILE_SIZE) {
+          alert(`${f.name}: 10MB를 넘는 파일은 첨부할 수 없어요.`);
+          continue;
+        }
+        selectedFiles[ctx].push(f);
+      }
+      renderFileChips(ctx);
+    }
+
+    function removeSelectedFile(ctx, idx) {
+      selectedFiles[ctx].splice(idx, 1);
+      renderFileChips(ctx);
+    }
+
+    function renderFileChips(ctx) {
+      const wrap = document.getElementById(ctx + "FileChips");
+      wrap.innerHTML = "";
+      selectedFiles[ctx].forEach((f, idx) => {
+        const chip = document.createElement("div");
+        chip.className = "file-chip";
+        let thumb = "";
+        if (f.type && f.type.startsWith("image/")) {
+          thumb = `<img src="${URL.createObjectURL(f)}" alt="" />`;
+        }
+        chip.innerHTML = `${thumb}<span class="file-name">${escapeHtml(f.name)}</span><span>${(f.size / 1024).toFixed(0)}KB</span><button title="제거" onclick="removeSelectedFile('${ctx}', ${idx})">✕</button>`;
+        wrap.appendChild(chip);
+      });
+    }
+
+    async function uploadSelectedFiles(ctx) {
+      const files = selectedFiles[ctx];
+      if (!files.length) return [];
+      const statusEl = document.getElementById(ctx + "UploadStatus");
+      const uploaded = [];
+      try {
+        for (let i = 0; i < files.length; i++) {
+          statusEl.innerText = `업로드 중... (${i + 1}/${files.length}) ${files[i].name}`;
+          const form = new FormData();
+          form.append("file", files[i]);
+          const token = getToken();
+          const headers = {};
+          if (token) headers["Authorization"] = `Bearer ${token}`;
+          const res = await fetch(`${BASE_URL}/api/files/upload`, {
+            method: "POST",
+            headers,
+            body: form
+          });
+          if (res.status === 401) {
+            logout("세션이 만료되었습니다. 다시 로그인해 주세요.");
+            throw new Error("Unauthorized");
+          }
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            throw new Error(data.detail || `업로드 실패 (HTTP ${res.status})`);
+          }
+          uploaded.push(data.file || data);
+        }
+      } finally {
+        statusEl.innerText = "";
+      }
+      selectedFiles[ctx] = [];
+      renderFileChips(ctx);
+      return uploaded;
+    }
+
+    function attachmentLines(uploaded) {
+      if (!uploaded.length) return "";
+      const lines = uploaded.map(f => {
+        const name = f.filename || f.name || "파일";
+        const id = f.id || f.file_id || "";
+        const url = f.url ? ` ${f.url}` : "";
+        return `[첨부파일] ${name}${id ? ` (id: ${id})` : ""}${url}`;
+      });
+      return "\n\n" + lines.join("\n");
+    }
+
     async function sendDirective() {
       const inp = document.getElementById("directiveInput");
       const text = inp.value.trim();
-      if (!text) return;
+      if (!text && !selectedFiles.directive.length) return;
       inp.value = "";
       try {
+        const uploaded = await uploadSelectedFiles("directive");
+        const message = (text || "첨부파일을 확인해 주세요.") + attachmentLines(uploaded);
         await apiFetch("/api/muse-chat/send", {
           method: "POST",
-          body: JSON.stringify({ message: text, source: selectedTarget, meeting_turns: 1 })
+          body: JSON.stringify({ message, source: selectedTarget, meeting_turns: 1 })
         });
         pollDirectives();
       } catch (e) {
@@ -775,17 +933,19 @@
     async function sendRoomMessage() {
       const inp = document.getElementById("roomInput");
       const text = inp.value.trim();
-      if (!text) return;
+      if (!text && !selectedFiles.room.length) return;
       inp.value = "";
 
       const isMeeting = localStorage.getItem("ai_office_meeting") === "true";
       const turns = isMeeting ? parseInt(localStorage.getItem("ai_office_turns") || "4", 10) : 1;
 
       try {
+        const uploaded = await uploadSelectedFiles("room");
+        const message = (text || "첨부파일을 확인해 주세요.") + attachmentLines(uploaded);
         await apiFetch("/api/muse-chat/send", {
           method: "POST",
           body: JSON.stringify({
-            message: text,
+            message,
             source: isMeeting ? "agent-room" : "web",
             meeting_turns: turns
           })
