@@ -586,12 +586,12 @@
     let roomTimer = null;
 
     function getToken() {
-      return sessionStorage.getItem("ai_office_token");
+      return localStorage.getItem("ai_office_token");
     }
 
     function logout(msg) {
-      sessionStorage.removeItem("ai_office_token");
-      sessionStorage.removeItem("ai_office_email");
+      localStorage.removeItem("ai_office_token");
+      localStorage.removeItem("ai_office_email");
       if (directiveTimer) clearInterval(directiveTimer);
       if (roomTimer) clearInterval(roomTimer);
       document.getElementById("appShell").style.display = "none";
@@ -629,8 +629,8 @@
           document.getElementById("loginError").innerText = data.detail || "로그인 실패";
           return;
         }
-        sessionStorage.setItem("ai_office_token", data.session_token);
-        sessionStorage.setItem("ai_office_email", data.email);
+        localStorage.setItem("ai_office_token", data.session_token);
+        localStorage.setItem("ai_office_email", data.email);
         enterApp();
       } catch (e) {
         document.getElementById("loginError").innerText = "릴레이 서버 연결 실패";
@@ -655,7 +655,7 @@
     function enterApp() {
       document.getElementById("loginGate").style.display = "none";
       document.getElementById("appShell").style.display = "flex";
-      document.getElementById("userEmailLabel").innerText = sessionStorage.getItem("ai_office_email") || "";
+      document.getElementById("userEmailLabel").innerText = localStorage.getItem("ai_office_email") || "";
       initComposerState();
       pollDirectives();
       pollFeed();
@@ -736,19 +736,19 @@
 
     /* Tab 2: 에이전트 채팅방 */
     function initComposerState() {
-      const isMeeting = sessionStorage.getItem("ai_office_meeting") === "true";
-      const turns = parseInt(sessionStorage.getItem("ai_office_turns") || "4", 10);
+      const isMeeting = localStorage.getItem("ai_office_meeting") === "true";
+      const turns = parseInt(localStorage.getItem("ai_office_turns") || "4", 10);
       applyComposerUI(isMeeting, [4, 6, 8].includes(turns) ? turns : 4);
     }
 
     function setMeetingMode(isMeeting) {
-      sessionStorage.setItem("ai_office_meeting", isMeeting ? "true" : "false");
-      const turns = parseInt(sessionStorage.getItem("ai_office_turns") || "4", 10);
+      localStorage.setItem("ai_office_meeting", isMeeting ? "true" : "false");
+      const turns = parseInt(localStorage.getItem("ai_office_turns") || "4", 10);
       applyComposerUI(isMeeting, [4, 6, 8].includes(turns) ? turns : 4);
     }
 
     function setMeetingTurns(turns) {
-      sessionStorage.setItem("ai_office_turns", String(turns));
+      localStorage.setItem("ai_office_turns", String(turns));
       applyComposerUI(true, turns);
     }
 
@@ -778,8 +778,8 @@
       if (!text) return;
       inp.value = "";
 
-      const isMeeting = sessionStorage.getItem("ai_office_meeting") === "true";
-      const turns = isMeeting ? parseInt(sessionStorage.getItem("ai_office_turns") || "4", 10) : 1;
+      const isMeeting = localStorage.getItem("ai_office_meeting") === "true";
+      const turns = isMeeting ? parseInt(localStorage.getItem("ai_office_turns") || "4", 10) : 1;
 
       try {
         await apiFetch("/api/muse-chat/send", {
