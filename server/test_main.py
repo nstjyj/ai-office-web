@@ -358,23 +358,49 @@ def test_push_subscribe_and_notify(client, monkeypatch):
     )
     assert calls == []
 
-    # API 키로 올라온 글과 답장은 알린다. 본문에 글 내용은 없어야 한다.
+    # API 키로 올라온 글과 답장은 알린다. 본문에 글 내용 미리보기가 들어간다.
+    long_message = "미리보기 내용\n둘째 줄 " + "가" * 100
     sent = client.post(
         "/api/muse-chat/send",
         headers=API_HEADERS,
-        json={"message": "비밀 내용", "source": "web"},
+        json={"message": long_message, "source": "web"},
     )
     item_id = sent.json()["item"]["id"]
     client.post(
         "/api/muse-chat/reply",
         headers=API_HEADERS,
-        json={"id": item_id, "reply": "비밀 답장"},
+        json={"id": item_id, "reply": "답장 미리보기예요"},
     )
     assert len(calls) == 2
+    import json as _json
+
+    send_payload = _json.loads(calls[0]["data"])
+    reply_payload = _json.loads(calls[1]["data"])
+    # 줄바꿈이 정리되고 80자에서 …로 잘린다.
+    assert send_payload["body"].startswith("미리보기 내용 둘째 줄 ")
+    assert send_payload["body"].endswith("…")
+    assert len(send_payload["body"]) <= 81
+    assert reply_payload["title"] == "🤖 아인 답장"
+    assert reply_payload["body"] == "답장 미리보기예요"
     for call in calls:
         assert call["subscription_info"]["endpoint"] == subscription["endpoint"]
-        assert "비밀" not in call["data"]
         assert call["vapid_claims"] == {"sub": "mailto:owner@example.com"}
+
+    # pickle 몫 항목의 답장은 짠지 형으로 구분된다.
+    pickle_sent = client.post(
+        "/api/muse-chat/send",
+        headers=API_HEADERS,
+        json={"message": "짠지 형에게", "source": "pickle"},
+    )
+    pickle_id = pickle_sent.json()["item"]["id"]
+    client.post(
+        "/api/muse-chat/reply",
+        headers=API_HEADERS,
+        json={"id": pickle_id, "reply": "짠지 형 답장이에요"},
+    )
+    pickle_payload = _json.loads(calls[-1]["data"])
+    assert pickle_payload["title"] == "🥒 짠지 형 답장"
+    assert pickle_payload["body"] == "짠지 형 답장이에요"
 
 
 def test_push_expired_subscription_removed(client, monkeypatch):

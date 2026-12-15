@@ -260,10 +260,18 @@ def _push_enabled() -> bool:
     return bool(keys.get("public_key") and keys.get("private_key"))
 
 
+def _push_preview(text: str, limit: int = 80) -> str:
+    """알림 본문용 미리보기: 줄바꿈·연속 공백을 정리하고 길면 자른다."""
+    collapsed = " ".join(str(text or "").split())
+    if len(collapsed) <= limit:
+        return collapsed
+    return collapsed[:limit].rstrip() + "…"
+
+
 def _send_push_notifications(
     title: str, body: str, exclude_email: str = ""
 ) -> None:
-    """구독자들에게 짧은 푸시를 보낸다. 본문에 글 내용은 넣지 않는다."""
+    """구독자들에게 푸시를 보낸다. 본문에는 글 내용 미리보기가 들어간다."""
     if not _push_enabled():
         return
     private_key = _vapid_keys().get("private_key")
@@ -837,10 +845,16 @@ async def send_message(
         _save_items(items)
 
     # 형이 직접 쓴 글은 형 본인에게는 알리지 않는다.
+    if auth.get("email"):
+        push_title = "🏢 AI 비서실 · 형"
+    elif body.source == "pickle":
+        push_title = "🏢 AI 비서실 · 아인"
+    else:
+        push_title = "🏢 AI 비서실 · 새 글"
     background_tasks.add_task(
         _send_push_notifications,
-        "🏢 AI 비서실",
-        "새 글이 올라왔어요.",
+        push_title,
+        _push_preview(message) or "새 글이 올라왔어요.",
         auth.get("email", ""),
     )
     return {"ok": True, "item": item}
@@ -910,8 +924,16 @@ async def reply_item(
             items.append(next_item)
         _save_items(items)
 
+    # pickle 몫 항목의 답장은 짠지 형, 그 외 답장은 아인으로 구분한다.
+    push_title = (
+        "🥒 짠지 형 답장"
+        if item.get("source") == "pickle"
+        else "🤖 아인 답장"
+    )
     background_tasks.add_task(
-        _send_push_notifications, "🏢 AI 비서실", "새 답장이 도착했어요."
+        _send_push_notifications,
+        push_title,
+        _push_preview(reply) or "새 답장이 도착했어요.",
     )
     return {"ok": True, "item": item, "next_item": next_item}
 
