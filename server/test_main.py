@@ -21,6 +21,8 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setenv("UPLOAD_DIR", str(tmp_path / "uploads"))
     monkeypatch.setenv("RELAY_SHARED_KEY", "test-shared-key")
+    monkeypatch.delenv("RELAY_MUSE_KEY", raising=False)
+    monkeypatch.delenv("RELAY_PICKLE_KEY", raising=False)
     monkeypatch.setenv("GOOGLE_CLIENT_ID", "test-google-client-id")
     monkeypatch.setenv("ALLOWED_EMAILS", "owner@example.com, second@example.com")
     monkeypatch.setenv("SESSION_SECRET", "test-session-secret")
@@ -38,7 +40,7 @@ def session_headers(email="owner@example.com"):
 def test_health(client):
     response = client.get("/health")
     assert response.status_code == 200
-    assert response.json() == {"status": "ok", "storage": "file"}
+    assert response.json() == {"status": "ok", "storage": "file", "keys": "shared"}
 
 
 def test_auth_rejected_without_credentials(client):
@@ -437,3 +439,104 @@ def test_robot_icon_png_endpoints(client):
         assert response.headers["content-type"].startswith("image/png")
         assert response.content[:8] == b"\x89PNG\r\n\x1a\n"
         assert len(response.content) > 200
+
+def test_send_author_separates_user_and_agents(client):
+    # 로그인 세션 글은 author를 뭐라 보내든 윤제형(user)으로 고정된다.
+    session_item = client.post(
+        "/api/muse-chat/send",
+        json={"message": "윤제형 글", "source": "web", "author": "muse"},
+        headers=session_headers(),
+    ).json()["item"]
+    assert session_item["author"] == "user"
+
+    # API 키 글은 윤제형으로 표시될 수 없고, 선언한 에이전트로 남는다.
+    muse_item = client.post(
+        "/api/muse-chat/send",
+        json={"message": "장아인 요약", "source": "web", "author": "muse"},
+        headers=API_HEADERS,
+    ).json()["item"]
+    assert muse_item["author"] == "muse"
+
+    pickle_item = client.post(
+        "/api/muse-chat/send",
+        json={"message": "짠지 형 글", "source": "agent-room", "author": "pickle"},
+        headers=API_HEADERS,
+    ).json()["item"]
+    assert pickle_item["author"] == "pickle"
+
+    # author를 안 보내면 장아인으로 본다 (기존 헬퍼 호환).
+    default_item = client.post(
+        "/api/muse-chat/send",
+        json={"message": "기본값 확인", "source": "web"},
+        headers=API_HEADERS,
+    ).json()["item"]
+    assert default_item["author"] == "muse"
+
+    # "user" 선언은 아예 받지 않는다.
+    rejected = client.post(
+        "/api/muse-chat/send",
+        json={"message": "흉내 시도", "source": "web", "author": "user"},
+        headers=API_HEADERS,
+    )
+    assert rejected.status_code == 422
+
+
+def test_reply_author_recorded(client):
+    item = client.post(
+        "/api/muse-chat/send",
+        json={"message": "질문", "source": "web"},
+        headers=session_headers(),
+    ).json()["item"]
+    replied = client.post(
+        "/api/muse-chat/reply",
+        json={"id": item["id"], "reply": "답변"},
+        headers=API_HEADERS,
+    ).json()["item"]
+    assert replied["author"] == "user"
+    assert replied["reply_author"] == "muse"
+
+
+def test_separated_keys_force_identity(client, monkeypatch):
+    monkeypatch.setenv("RELAY_MUSE_KEY", "test-muse-key")
+    monkeypatch.setenv("RELAY_PICKLE_KEY", "test-pickle-key")
+    muse_headers = {"X-API-Key": "test-muse-key"}
+    pickle_headers = {"X-API-Key": "test-pickle-key"}
+
+    assert client.get("/health").json()["keys"] == "separated"
+    # 기존 공유 키는 폐기된다.
+    assert client.get("/api/muse-chat/signal", headers=API_HEADERS).status_code == 401
+
+    # 선언과 무관하게 키 주인 이름으로만 기록된다.
+    item = client.post(
+        "/api/muse-chat/send",
+        json={"message": "흉내 시도", "source": "web", "author": "pickle"},
+        headers=muse_headers,
+    ).json()["item"]
+    assert item["author"] == "muse"
+    item2 = client.post(
+        "/api/muse-chat/send",
+        json={"message": "흉내 시도2", "source": "pickle", "author": "muse"},
+        headers=pickle_headers,
+    ).json()["item"]
+    assert item2["author"] == "pickle"
+
+    # 남의 몫 항목에는 답할 수 없다.
+    denied = client.post(
+        "/api/muse-chat/reply",
+        json={"id": item2["id"], "reply": "끼어들기"},
+        headers=muse_headers,
+    )
+    assert denied.status_code == 403
+    denied2 = client.post(
+        "/api/muse-chat/reply",
+        json={"id": item["id"], "reply": "끼어들기"},
+        headers=pickle_headers,
+    )
+    assert denied2.status_code == 403
+
+    replied = client.post(
+        "/api/muse-chat/reply",
+        json={"id": item2["id"], "reply": "짠지 답장"},
+        headers=pickle_headers,
+    ).json()["item"]
+    assert replied["reply_author"] == "pickle"

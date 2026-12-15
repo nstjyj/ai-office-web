@@ -4,7 +4,9 @@
 파일·사진 업로드/다운로드 기능을 추가한 FastAPI 앱이다.
 
 비밀값은 모두 환경변수로만 받는다.
-- RELAY_SHARED_KEY: 뮤즈/피클이 X-API-Key 헤더로 보내는 기존 공유 키
+- RELAY_MUSE_KEY / RELAY_PICKLE_KEY: 장아인/짠지 형 전용 API 키. 설정되면
+  각 키는 본인 이름으로만 글을 쓸 수 있고 기존 공유 키는 거부된다.
+- RELAY_SHARED_KEY: 기존 공유 키 (전용 키가 없을 때만 임시로 허용)
 - GOOGLE_CLIENT_ID: Google 로그인 OAuth 클라이언트 ID
 - ALLOWED_EMAILS: 로그인 허용 이메일(쉼표 구분)
 - SESSION_SECRET: 세션 토큰 HMAC 서명 키
@@ -82,6 +84,9 @@ RATE_LIMIT_PER_MINUTE = 120
 RATE_LIMIT_WINDOW_SECONDS = 60
 
 Source = Literal["web", "agent-room", "pickle"]
+# 글쓴이 구분: source(누구 몫인지)와 별개로, 누가 쓴 글인지 저장한다.
+# "user"는 로그인 세션으로 쓴 글에만 서버가 붙인다. API 키로는 user를 흉내 낼 수 없다.
+Author = Literal["user", "muse", "pickle", "system"]
 
 _storage_lock = threading.RLock()
 _rate_lock = threading.Lock()
@@ -518,11 +523,30 @@ def _bearer_payload(authorization: Optional[str]) -> Optional[Dict[str, Any]]:
     return verify_session_token(token.strip())
 
 
+def _api_key_identity(x_api_key: Optional[str]) -> Optional[str]:
+    """API 키가 누구 것인지 반환한다: "muse" / "pickle" / "shared" / None.
+
+    전용 키(RELAY_MUSE_KEY/RELAY_PICKLE_KEY)가 하나라도 설정되면
+    기존 공유 키는 폐기된 것으로 보고 거부한다.
+    """
+    if not x_api_key:
+        return None
+    muse_key = _env("RELAY_MUSE_KEY")
+    pickle_key = _env("RELAY_PICKLE_KEY")
+    if muse_key and hmac.compare_digest(x_api_key, muse_key):
+        return "muse"
+    if pickle_key and hmac.compare_digest(x_api_key, pickle_key):
+        return "pickle"
+    if muse_key or pickle_key:
+        return None
+    shared_key = _env("RELAY_SHARED_KEY")
+    if shared_key and hmac.compare_digest(x_api_key, shared_key):
+        return "shared"
+    return None
+
+
 def _has_valid_api_key(x_api_key: Optional[str]) -> bool:
-    expected = _env("RELAY_SHARED_KEY")
-    if not expected or not x_api_key:
-        return False
-    return hmac.compare_digest(x_api_key, expected)
+    return _api_key_identity(x_api_key) is not None
 
 
 def require_auth(
@@ -532,13 +556,16 @@ def require_auth(
     payload = _bearer_payload(authorization)
     if payload:
         return {"type": "session", "email": payload["email"], "name": payload.get("name", "")}
-    # 일부 클라이언트는 공유 키를 Bearer 토큰으로 보낼 수 있어 함께 허용한다.
+    # 일부 클라이언트는 API 키를 Bearer 토큰으로 보낼 수 있어 함께 허용한다.
     if authorization:
         scheme, _, token = authorization.partition(" ")
-        if scheme.lower() == "bearer" and _has_valid_api_key(token.strip()):
-            return {"type": "api_key", "email": "", "name": ""}
-    if _has_valid_api_key(x_api_key):
-        return {"type": "api_key", "email": "", "name": ""}
+        if scheme.lower() == "bearer":
+            identity = _api_key_identity(token.strip())
+            if identity:
+                return {"type": "api_key", "email": "", "name": "", "agent": identity}
+    identity = _api_key_identity(x_api_key)
+    if identity:
+        return {"type": "api_key", "email": "", "name": "", "agent": identity}
     raise HTTPException(status_code=401, detail="인증이 필요합니다.")
 
 
@@ -582,6 +609,9 @@ class SendRequest(BaseModel):
     message: str = Field(min_length=1, max_length=4000)
     source: Source = "web"
     meeting_turns: int = Field(default=1, ge=1, le=10)
+    # API 키로 보낼 때만 쓰는 글쓴이 선언 (muse/pickle). 로그인 세션이면 무시하고
+    # 서버가 "user"로 고정한다. 공유 키라 muse/pickle 구분은 선언을 믿는 수준이다.
+    author: Optional[Literal["muse", "pickle"]] = None
 
 
 class ReplyRequest(BaseModel):
@@ -681,11 +711,14 @@ def _make_item(
     meeting_id: Optional[str],
     turn_index: int,
     max_turns: int,
+    author: str = "user",
 ) -> Dict[str, Any]:
     item = {
         "id": _new_item_id(existing_ids),
         "message": message,
         "source": source,
+        "author": author,
+        "reply_author": None,
         "status": "pending",
         "reply": None,
         "acked": False,
@@ -745,6 +778,7 @@ def _next_meeting_item(
         meeting_id=str(meeting_id),
         turn_index=next_turn,
         max_turns=max_turns,
+        author="system",
     )
 
 
@@ -886,8 +920,13 @@ async def apple_touch_icon() -> Response:
 
 @app.get("/health")
 async def health() -> Dict[str, str]:
-    # storage로 Neon 전환이 실제로 적용됐는지 비밀값 없이 확인할 수 있다.
-    return {"status": "ok", "storage": "postgres" if _db_enabled() else "file"}
+    # storage/keys로 전환 적용 여부를 비밀값 없이 확인할 수 있다.
+    separated = bool(_env("RELAY_MUSE_KEY") and _env("RELAY_PICKLE_KEY"))
+    return {
+        "status": "ok",
+        "storage": "postgres" if _db_enabled() else "file",
+        "keys": "separated" if separated else "shared",
+    }
 
 
 @app.post("/api/auth/google")
@@ -936,6 +975,17 @@ async def send_message(
     if not message:
         raise HTTPException(status_code=400, detail="메시지가 비어 있습니다.")
 
+    # 글쓴이는 인증 방식으로 정한다. 로그인 세션만 "user"(윤제형)이고,
+    # API 키 글은 선언한 에이전트(muse/pickle)로 표시돼 윤제형 글로 보이지 않는다.
+    if auth.get("type") == "session":
+        author = "user"
+    elif auth.get("agent") in {"muse", "pickle"}:
+        # 전용 키는 본인 이름으로만 쓸 수 있다. 선언은 무시한다.
+        author = str(auth["agent"])
+    else:
+        # 전용 키 전환 전 공유 키 임시 허용 구간에서만 선언을 믿는다.
+        author = body.author or "muse"
+
     with _storage_lock:
         items = _load_items()
         existing_ids = {str(item.get("id")) for item in items}
@@ -949,6 +999,7 @@ async def send_message(
                 meeting_id=meeting_id,
                 turn_index=1,
                 max_turns=body.meeting_turns,
+                author=author,
             )
         else:
             item = _make_item(
@@ -958,18 +1009,19 @@ async def send_message(
                 meeting_id=None,
                 turn_index=1,
                 max_turns=1,
+                author=author,
             )
 
         items.append(item)
         _save_items(items)
 
-    # 형이 직접 쓴 글은 형 본인에게는 알리지 않는다.
-    if auth.get("email"):
-        push_title = "🏢 AI 비서실 · 형"
-    elif body.source == "pickle":
-        push_title = "🏢 AI 비서실 · 장아인"
+    # 윤제형이 직접 쓴 글은 본인에게는 알리지 않는다.
+    if author == "user":
+        push_title = "🏢 AI 비서실 · 윤제형"
+    elif author == "pickle":
+        push_title = "🥒 짠지 형"
     else:
-        push_title = "🏢 AI 비서실 · 새 글"
+        push_title = "🤖 장아인"
     background_tasks.add_task(
         _send_push_notifications,
         push_title,
@@ -1020,7 +1072,7 @@ async def reply_item(
     authorization: Optional[str] = Header(default=None),
     x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
 ) -> Dict[str, Any]:
-    require_auth(authorization, x_api_key)
+    auth = require_auth(authorization, x_api_key)
     reply = body.reply.strip()
     if not reply:
         raise HTTPException(status_code=400, detail="답변이 비어 있습니다.")
@@ -1033,9 +1085,22 @@ async def reply_item(
         if item.get("status") == "done":
             raise HTTPException(status_code=409, detail="이미 답변이 완료된 항목입니다.")
 
+        # 전용 키는 본인 몫 항목에만 답할 수 있다.
+        agent = auth.get("agent")
+        if agent == "muse" and item.get("source") == "pickle":
+            raise HTTPException(status_code=403, detail="짠지 형 몫 항목입니다.")
+        if agent == "pickle" and item.get("source") != "pickle":
+            raise HTTPException(status_code=403, detail="장아인 몫 항목입니다.")
+
         item["status"] = "done"
         item["progress"] = None
         item["reply"] = reply
+        if agent in {"muse", "pickle"}:
+            item["reply_author"] = agent
+        elif auth.get("type") == "session":
+            item["reply_author"] = "user"
+        else:
+            item["reply_author"] = "pickle" if item.get("source") == "pickle" else "muse"
         item["replied_at"] = _now_iso()
 
         next_item = _next_meeting_item(items, item)
@@ -1043,10 +1108,9 @@ async def reply_item(
             items.append(next_item)
         _save_items(items)
 
-    # pickle 몫 항목의 답장은 짠지 형, 그 외 답장은 장아인으로 구분한다.
     push_title = (
         "🥒 짠지 형 답장"
-        if item.get("source") == "pickle"
+        if item.get("reply_author") == "pickle"
         else "🤖 장아인 답장"
     )
     background_tasks.add_task(
@@ -1064,7 +1128,7 @@ async def progress_item(
     x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
 ) -> Dict[str, Any]:
     """답변 전에 진행 상태를 짧게 표시한다 (예: 검색 중, 가격 확인 중)."""
-    require_auth(authorization, x_api_key)
+    auth = require_auth(authorization, x_api_key)
     status = body.status.strip()
     if not status:
         raise HTTPException(status_code=400, detail="상태가 비어 있습니다.")
@@ -1075,6 +1139,11 @@ async def progress_item(
             raise HTTPException(status_code=404, detail="항목을 찾을 수 없습니다.")
         if item.get("status") == "done":
             raise HTTPException(status_code=409, detail="이미 답변이 완료된 항목입니다.")
+        agent = auth.get("agent")
+        if agent == "muse" and item.get("source") == "pickle":
+            raise HTTPException(status_code=403, detail="짠지 형 몫 항목입니다.")
+        if agent == "pickle" and item.get("source") != "pickle":
+            raise HTTPException(status_code=403, detail="장아인 몫 항목입니다.")
         item["progress"] = status
         item["progress_at"] = _now_iso()
         _save_items(items)
