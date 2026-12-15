@@ -9,8 +9,10 @@
 - ALLOWED_EMAILS: 로그인 허용 이메일(쉼표 구분)
 - SESSION_SECRET: 세션 토큰 HMAC 서명 키
 - VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY / VAPID_SUBJECT: 웹 푸시 알림용
-  (환경변수가 없으면 서버가 키 쌍을 자동 생성해 DATA_DIR에 저장·재사용한다.
-  재배포로 DATA_DIR이 비면 새 키가 생기고, 프론트엔드가 재구독한다)
+  (환경변수가 없으면 서버가 키 쌍을 자동 생성해 저장·재사용한다)
+- DATABASE_URL: Neon 등 Postgres 연결 문자열. 있으면 글·구독·업로드 파일을
+  DB에 저장해 재배포·재시작에도 사라지지 않는다. 없으면 기존 파일 저장 방식.
+  읽기는 메모리 캐시를 써서 60초 폴링이 DB를 깨우지 않는다(쓰기 때만 DB 접속).
 """
 
 from __future__ import annotations
@@ -48,6 +50,11 @@ try:  # 웹 푸시 라이브러리가 없어도 서버는 떠야 한다.
 except Exception:  # pragma: no cover
     WebPushException = None  # type: ignore[assignment]
     webpush = None  # type: ignore[assignment]
+
+try:  # DATABASE_URL이 있을 때만 쓰는 Postgres 드라이버.
+    import psycopg
+except Exception:  # pragma: no cover
+    psycopg = None  # type: ignore[assignment]
 
 
 SESSION_TTL_SECONDS = 86400
@@ -132,8 +139,92 @@ def _read_json(path: Path, default: Any) -> Any:
         return default
 
 
+
+# ---------------------------------------------------------------------------
+# Postgres(Neon) 저장소: DATABASE_URL이 있을 때만 사용
+# ---------------------------------------------------------------------------
+
+_kv_cache: Dict[str, Any] = {}
+_db_ready = False
+
+
+def _database_url() -> str:
+    url = _env("DATABASE_URL")
+    if url.startswith("postgres://"):
+        url = "postgresql://" + url[len("postgres://"):]
+    return url
+
+
+def _db_enabled() -> bool:
+    return bool(_database_url()) and psycopg is not None
+
+
+def _db_conn():
+    """짧게 접속해 쓰고 닫는다. Neon 무료 플랜이 쉴 수 있게 상시 연결은 안 둔다."""
+    global _db_ready
+    conn = psycopg.connect(_database_url(), autocommit=True, connect_timeout=10)
+    if not _db_ready:
+        with conn.cursor() as cur:
+            cur.execute(
+                "CREATE TABLE IF NOT EXISTS relay_kv ("
+                "key TEXT PRIMARY KEY, value JSONB NOT NULL, "
+                "updated_at TIMESTAMPTZ NOT NULL DEFAULT now())"
+            )
+            cur.execute(
+                "CREATE TABLE IF NOT EXISTS relay_files ("
+                "file_id TEXT PRIMARY KEY, data BYTEA NOT NULL)"
+            )
+        _db_ready = True
+    return conn
+
+
+def _kv_get(key: str) -> Optional[Any]:
+    """캐시 우선. 캐시에 없으면 DB에서 한 번만 읽어 캐시에 올린다."""
+    if key in _kv_cache:
+        return _kv_cache[key]
+    with _db_conn() as conn, conn.cursor() as cur:
+        cur.execute("SELECT value FROM relay_kv WHERE key = %s", (key,))
+        row = cur.fetchone()
+    value = row[0] if row else None
+    _kv_cache[key] = value
+    return value
+
+
+def _kv_set(key: str, value: Any) -> None:
+    with _db_conn() as conn, conn.cursor() as cur:
+        cur.execute(
+            "INSERT INTO relay_kv (key, value) VALUES (%s, %s::jsonb) "
+            "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, "
+            "updated_at = now()",
+            (key, json.dumps(value, ensure_ascii=False)),
+        )
+    _kv_cache[key] = value
+
+
+def _db_save_file(file_id: str, data: bytes) -> None:
+    with _db_conn() as conn, conn.cursor() as cur:
+        cur.execute(
+            "INSERT INTO relay_files (file_id, data) VALUES (%s, %s) "
+            "ON CONFLICT (file_id) DO UPDATE SET data = EXCLUDED.data",
+            (file_id, data),
+        )
+
+
+def _db_load_file(file_id: str) -> Optional[bytes]:
+    with _db_conn() as conn, conn.cursor() as cur:
+        cur.execute("SELECT data FROM relay_files WHERE file_id = %s", (file_id,))
+        row = cur.fetchone()
+    return bytes(row[0]) if row else None
+
+
 def _load_items() -> List[Dict[str, Any]]:
-    data = _read_json(_items_path(), {"items": []})
+    if _db_enabled():
+        data = _kv_get("items")
+        if data is None:  # 첫 전환: 기존 파일 내용이 있으면 DB로 옮긴다.
+            data = _read_json(_items_path(), {"items": []})
+            _kv_set("items", data)
+    else:
+        data = _read_json(_items_path(), {"items": []})
     if isinstance(data, dict) and isinstance(data.get("items"), list):
         return [item for item in data["items"] if isinstance(item, dict)]
     if isinstance(data, list):  # 혹시 모를 단순 리스트 형식도 읽는다.
@@ -142,18 +233,30 @@ def _load_items() -> List[Dict[str, Any]]:
 
 
 def _save_items(items: List[Dict[str, Any]]) -> None:
-    _atomic_write_json(_items_path(), {"items": items})
+    if _db_enabled():
+        _kv_set("items", {"items": items})
+    else:
+        _atomic_write_json(_items_path(), {"items": items})
 
 
 def _load_upload_index() -> Dict[str, Dict[str, Any]]:
-    data = _read_json(_upload_index_path(), {})
+    if _db_enabled():
+        data = _kv_get("upload_index")
+        if data is None:
+            data = _read_json(_upload_index_path(), {})
+            _kv_set("upload_index", data)
+    else:
+        data = _read_json(_upload_index_path(), {})
     if not isinstance(data, dict):
         return {}
     return {str(key): value for key, value in data.items() if isinstance(value, dict)}
 
 
 def _save_upload_index(index: Dict[str, Dict[str, Any]]) -> None:
-    _atomic_write_json(_upload_index_path(), index)
+    if _db_enabled():
+        _kv_set("upload_index", index)
+    else:
+        _atomic_write_json(_upload_index_path(), index)
 
 
 def _push_subscriptions_path() -> Path:
@@ -161,14 +264,23 @@ def _push_subscriptions_path() -> Path:
 
 
 def _load_push_subscriptions() -> List[Dict[str, Any]]:
-    data = _read_json(_push_subscriptions_path(), {"subscriptions": []})
+    if _db_enabled():
+        data = _kv_get("push_subscriptions")
+        if data is None:
+            data = _read_json(_push_subscriptions_path(), {"subscriptions": []})
+            _kv_set("push_subscriptions", data)
+    else:
+        data = _read_json(_push_subscriptions_path(), {"subscriptions": []})
     if isinstance(data, dict) and isinstance(data.get("subscriptions"), list):
         return [sub for sub in data["subscriptions"] if isinstance(sub, dict)]
     return []
 
 
 def _save_push_subscriptions(subscriptions: List[Dict[str, Any]]) -> None:
-    _atomic_write_json(_push_subscriptions_path(), {"subscriptions": subscriptions})
+    if _db_enabled():
+        _kv_set("push_subscriptions", {"subscriptions": subscriptions})
+    else:
+        _atomic_write_json(_push_subscriptions_path(), {"subscriptions": subscriptions})
 
 
 _vapid_cache: Dict[str, Any] = {}
@@ -229,12 +341,15 @@ def _vapid_keys() -> Dict[str, Optional[str]]:
     if env_public and env_private:
         return {"public_key": env_public, "private_key": env_private}
 
-    cache_key = str(_data_dir())
+    cache_key = "db" if _db_enabled() else str(_data_dir())
     with _storage_lock:
         cached = _vapid_cache.get(cache_key)
         if cached:
             return cached
-        stored = _read_json(_vapid_keys_path(), {})
+        if _db_enabled():
+            stored = _kv_get("vapid_keys") or {}
+        else:
+            stored = _read_json(_vapid_keys_path(), {})
         if isinstance(stored, dict):
             private_key = str(stored.get("private_key") or "")
             public_key = _derive_vapid_public_key(private_key)
@@ -246,8 +361,11 @@ def _vapid_keys() -> Dict[str, Optional[str]]:
         if not generated:
             return {"public_key": None, "private_key": None}
         try:
-            _atomic_write_json(_vapid_keys_path(), generated)
-        except OSError:
+            if _db_enabled():
+                _kv_set("vapid_keys", generated)
+            else:
+                _atomic_write_json(_vapid_keys_path(), generated)
+        except Exception:
             pass  # 저장 실패해도 이번 실행 동안은 메모리 캐시로 쓴다.
         _vapid_cache[cache_key] = generated
         return generated
@@ -768,7 +886,8 @@ async def apple_touch_icon() -> Response:
 
 @app.get("/health")
 async def health() -> Dict[str, str]:
-    return {"status": "ok"}
+    # storage로 Neon 전환이 실제로 적용됐는지 비밀값 없이 확인할 수 있다.
+    return {"status": "ok", "storage": "postgres" if _db_enabled() else "file"}
 
 
 @app.post("/api/auth/google")
@@ -1125,6 +1244,15 @@ async def upload_file(
     finally:
         await file.close()
 
+    if _db_enabled():
+        try:
+            _db_save_file(file_id, destination.read_bytes())
+        except Exception as exc:
+            destination.unlink(missing_ok=True)
+            raise HTTPException(
+                status_code=500, detail="파일 저장에 실패했습니다."
+            ) from exc
+
     metadata = {
         "id": file_id,
         "filename": original_name,
@@ -1163,6 +1291,18 @@ async def download_file(
         metadata = _load_upload_index().get(file_id)
     if not metadata:
         raise HTTPException(status_code=404, detail="파일을 찾을 수 없습니다.")
+
+    if _db_enabled():
+        data = _db_load_file(file_id)
+        if data is not None:
+            filename = _sanitize_filename(str(metadata.get("filename") or file_id))
+            return Response(
+                content=data,
+                media_type=str(metadata.get("content_type") or "application/octet-stream"),
+                headers={
+                    "Content-Disposition": f'attachment; filename="{filename}"'
+                },
+            )
 
     upload_dir = _upload_dir()
     stored_name = Path(str(metadata.get("stored_name") or "")).name

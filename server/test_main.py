@@ -38,7 +38,7 @@ def session_headers(email="owner@example.com"):
 def test_health(client):
     response = client.get("/health")
     assert response.status_code == 200
-    assert response.json() == {"status": "ok"}
+    assert response.json() == {"status": "ok", "storage": "file"}
 
 
 def test_auth_rejected_without_credentials(client):
