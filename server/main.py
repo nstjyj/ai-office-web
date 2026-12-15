@@ -12,6 +12,12 @@
 - SESSION_SECRET: 세션 토큰 HMAC 서명 키
 - VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY / VAPID_SUBJECT: 웹 푸시 알림용
   (환경변수가 없으면 서버가 키 쌍을 자동 생성해 저장·재사용한다)
+- FAMILY_ROOMS_JSON: 가족 방 설정(JSON). 예:
+  [{"id":"dad","emails":["아빠@gmail.com"],"muse_key":"...","pickle_key":"..."},
+   {"id":"mom","emails":["엄마@gmail.com"],"muse_key":"...","pickle_key":"..."},
+   {"id":"brother","emails":["형@gmail.com"],"muse_key":"...","pickle_key":"..."}]
+  각 방은 로그인 이메일과 AI 키 2개로 완전히 격리된다. 설정이 없으면
+  기존 윤제형 방(main)만 동작한다.
 - DATABASE_URL: Neon 등 Postgres 연결 문자열. 있으면 글·구독·업로드 파일을
   DB에 저장해 재배포·재시작에도 사라지지 않는다. 없으면 기존 파일 저장 방식.
   읽기는 메모리 캐시를 써서 60초 폴링이 DB를 깨우지 않는다(쓰기 때만 DB 접속).
@@ -392,7 +398,7 @@ def _push_preview(text: str, limit: int = 80) -> str:
 
 
 def _send_push_notifications(
-    title: str, body: str, exclude_email: str = ""
+    title: str, body: str, exclude_email: str = "", room: str = "main"
 ) -> None:
     """구독자들에게 푸시를 보낸다. 본문에는 글 내용 미리보기가 들어간다."""
     if not _push_enabled():
@@ -406,6 +412,8 @@ def _send_push_notifications(
         subscriptions = _load_push_subscriptions()
     dead_endpoints = set()
     for sub in subscriptions:
+        if str(sub.get("room") or "main") != room:
+            continue
         if exclude_email and sub.get("email") == exclude_email:
             continue
         endpoint = str(sub.get("endpoint") or "")
@@ -523,6 +531,63 @@ def _bearer_payload(authorization: Optional[str]) -> Optional[Dict[str, Any]]:
     return verify_session_token(token.strip())
 
 
+MAIN_ROOM = "main"
+
+
+def _family_rooms() -> List[Dict[str, Any]]:
+    """FAMILY_ROOMS_JSON에서 가족 방 목록을 읽는다. 잘못된 항목은 건너뛴다."""
+    raw = _env("FAMILY_ROOMS_JSON")
+    if not raw:
+        return []
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError:
+        return []
+    rooms = []
+    if isinstance(data, list):
+        for entry in data:
+            if not isinstance(entry, dict):
+                continue
+            room_id = str(entry.get("id") or "").strip()
+            emails = {
+                str(e).strip().lower()
+                for e in (entry.get("emails") or [])
+                if str(e).strip()
+            }
+            if room_id and room_id != MAIN_ROOM and emails:
+                rooms.append(
+                    {
+                        "id": room_id,
+                        "emails": emails,
+                        "muse_key": str(entry.get("muse_key") or ""),
+                        "pickle_key": str(entry.get("pickle_key") or ""),
+                    }
+                )
+    return rooms
+
+
+def _allowed_emails() -> set:
+    return {
+        value.strip().lower()
+        for value in _env("ALLOWED_EMAILS").split(",")
+        if value.strip()
+    }
+
+
+def _room_for_email(email: str) -> Optional[str]:
+    email = (email or "").strip().lower()
+    if email in _allowed_emails():
+        return MAIN_ROOM
+    for room in _family_rooms():
+        if email in room["emails"]:
+            return room["id"]
+    return None
+
+
+def _item_room(item: Dict[str, Any]) -> str:
+    return str(item.get("room") or MAIN_ROOM)
+
+
 def _api_key_identity(x_api_key: Optional[str]) -> Optional[str]:
     """API 키가 누구 것인지 반환한다: "muse" / "pickle" / "shared" / None.
 
@@ -545,8 +610,23 @@ def _api_key_identity(x_api_key: Optional[str]) -> Optional[str]:
     return None
 
 
+def _api_key_room_identity(x_api_key: Optional[str]):
+    """(방 id, 에이전트) 반환. 가족 방 키는 그 방에서만 유효하다."""
+    if not x_api_key:
+        return None
+    for room in _family_rooms():
+        if room["muse_key"] and hmac.compare_digest(x_api_key, room["muse_key"]):
+            return (room["id"], "muse")
+        if room["pickle_key"] and hmac.compare_digest(x_api_key, room["pickle_key"]):
+            return (room["id"], "pickle")
+    identity = _api_key_identity(x_api_key)
+    if identity:
+        return (MAIN_ROOM, identity)
+    return None
+
+
 def _has_valid_api_key(x_api_key: Optional[str]) -> bool:
-    return _api_key_identity(x_api_key) is not None
+    return _api_key_room_identity(x_api_key) is not None
 
 
 def require_auth(
@@ -555,17 +635,20 @@ def require_auth(
     """브라우저 세션 또는 뮤즈/피클 API 키 중 하나로 인증한다."""
     payload = _bearer_payload(authorization)
     if payload:
-        return {"type": "session", "email": payload["email"], "name": payload.get("name", "")}
+        room = _room_for_email(payload["email"])
+        if room is None:
+            raise HTTPException(status_code=403, detail="허용되지 않은 계정입니다.")
+        return {"type": "session", "email": payload["email"], "name": payload.get("name", ""), "room": room}
     # 일부 클라이언트는 API 키를 Bearer 토큰으로 보낼 수 있어 함께 허용한다.
     if authorization:
         scheme, _, token = authorization.partition(" ")
         if scheme.lower() == "bearer":
-            identity = _api_key_identity(token.strip())
-            if identity:
-                return {"type": "api_key", "email": "", "name": "", "agent": identity}
-    identity = _api_key_identity(x_api_key)
-    if identity:
-        return {"type": "api_key", "email": "", "name": "", "agent": identity}
+            found = _api_key_room_identity(token.strip())
+            if found:
+                return {"type": "api_key", "email": "", "name": "", "agent": found[1], "room": found[0]}
+    found = _api_key_room_identity(x_api_key)
+    if found:
+        return {"type": "api_key", "email": "", "name": "", "agent": found[1], "room": found[0]}
     raise HTTPException(status_code=401, detail="인증이 필요합니다.")
 
 
@@ -712,11 +795,13 @@ def _make_item(
     turn_index: int,
     max_turns: int,
     author: str = "user",
+    room: str = MAIN_ROOM,
 ) -> Dict[str, Any]:
     item = {
         "id": _new_item_id(existing_ids),
         "message": message,
         "source": source,
+        "room": room,
         "author": author,
         "reply_author": None,
         "status": "pending",
@@ -779,6 +864,7 @@ def _next_meeting_item(
         turn_index=next_turn,
         max_turns=max_turns,
         author="system",
+        room=_item_room(completed),
     )
 
 
@@ -919,13 +1005,14 @@ async def apple_touch_icon() -> Response:
 
 
 @app.get("/health")
-async def health() -> Dict[str, str]:
+async def health() -> Dict[str, Any]:
     # storage/keys로 전환 적용 여부를 비밀값 없이 확인할 수 있다.
     separated = bool(_env("RELAY_MUSE_KEY") and _env("RELAY_PICKLE_KEY"))
     return {
         "status": "ok",
         "storage": "postgres" if _db_enabled() else "file",
         "keys": "separated" if separated else "shared",
+        "rooms": 1 + len(_family_rooms()),
     }
 
 
@@ -937,16 +1024,12 @@ async def auth_google(body: GoogleAuthRequest) -> Dict[str, Any]:
     if not email or email_verified not in (True, "true", "True", 1):
         raise HTTPException(status_code=401, detail="이메일이 확인된 Google 계정이 필요합니다.")
 
-    allowed = {
-        value.strip().lower()
-        for value in _env("ALLOWED_EMAILS").split(",")
-        if value.strip()
-    }
-    if not allowed:
+    if not _allowed_emails() and not _family_rooms():
         raise HTTPException(
             status_code=500, detail="서버 ALLOWED_EMAILS 환경변수가 설정되지 않았습니다."
         )
-    if email.lower() not in allowed:
+    room = _room_for_email(email)
+    if room is None:
         raise HTTPException(status_code=403, detail="허용되지 않은 계정입니다.")
 
     name = str(claims.get("name") or "")
@@ -954,6 +1037,7 @@ async def auth_google(body: GoogleAuthRequest) -> Dict[str, Any]:
         "session_token": create_session_token(email, name),
         "email": email,
         "name": name,
+        "room": room,
         "expires_in": SESSION_TTL_SECONDS,
     }
 
@@ -1000,6 +1084,7 @@ async def send_message(
                 turn_index=1,
                 max_turns=body.meeting_turns,
                 author=author,
+                room=auth.get("room", MAIN_ROOM),
             )
         else:
             item = _make_item(
@@ -1010,6 +1095,7 @@ async def send_message(
                 turn_index=1,
                 max_turns=1,
                 author=author,
+                room=auth.get("room", MAIN_ROOM),
             )
 
         items.append(item)
@@ -1027,6 +1113,7 @@ async def send_message(
         push_title,
         _push_preview(message) or "새 글이 올라왔어요.",
         auth.get("email", ""),
+        auth.get("room", MAIN_ROOM),
     )
     return {"ok": True, "item": item}
 
@@ -1037,9 +1124,9 @@ async def signal(
     authorization: Optional[str] = Header(default=None),
     x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
 ) -> Dict[str, Any]:
-    require_auth(authorization, x_api_key)
+    auth = require_auth(authorization, x_api_key)
     with _storage_lock:
-        pending = [item for item in _load_items() if item.get("status") == "pending"]
+        pending = [item for item in _load_items() if item.get("status") == "pending" and _item_room(item) == auth.get("room", MAIN_ROOM)]
     if source:
         pending = [item for item in pending if item.get("source") == source]
     sources = sorted({str(item.get("source")) for item in pending if item.get("source")})
@@ -1052,9 +1139,9 @@ async def pending_items(
     authorization: Optional[str] = Header(default=None),
     x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
 ) -> Dict[str, Any]:
-    require_auth(authorization, x_api_key)
+    auth = require_auth(authorization, x_api_key)
     with _storage_lock:
-        items = [item for item in _load_items() if item.get("status") == "pending"]
+        items = [item for item in _load_items() if item.get("status") == "pending" and _item_room(item) == auth.get("room", MAIN_ROOM)]
     if source:
         items = [item for item in items if item.get("source") == source]
     # 구 클라이언트 호환용 별칭 필드를 함께 제공한다.
@@ -1080,7 +1167,7 @@ async def reply_item(
     with _storage_lock:
         items = _load_items()
         item = next((value for value in items if value.get("id") == body.id), None)
-        if item is None:
+        if item is None or _item_room(item) != auth.get("room", MAIN_ROOM):
             raise HTTPException(status_code=404, detail="항목을 찾을 수 없습니다.")
         if item.get("status") == "done":
             raise HTTPException(status_code=409, detail="이미 답변이 완료된 항목입니다.")
@@ -1117,6 +1204,8 @@ async def reply_item(
         _send_push_notifications,
         push_title,
         _push_preview(reply) or "새 답장이 도착했어요.",
+        "",
+        _item_room(item),
     )
     return {"ok": True, "item": item, "next_item": next_item}
 
@@ -1135,7 +1224,7 @@ async def progress_item(
     with _storage_lock:
         items = _load_items()
         item = next((value for value in items if value.get("id") == body.id), None)
-        if item is None:
+        if item is None or _item_room(item) != auth.get("room", MAIN_ROOM):
             raise HTTPException(status_code=404, detail="항목을 찾을 수 없습니다.")
         if item.get("status") == "done":
             raise HTTPException(status_code=409, detail="이미 답변이 완료된 항목입니다.")
@@ -1156,9 +1245,9 @@ async def replies(
     authorization: Optional[str] = Header(default=None),
     x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
 ) -> Dict[str, Any]:
-    require_auth(authorization, x_api_key)
+    auth = require_auth(authorization, x_api_key)
     with _storage_lock:
-        items = [item for item in _load_items() if item.get("status") == "done"]
+        items = [item for item in _load_items() if item.get("status") == "done" and _item_room(item) == auth.get("room", MAIN_ROOM)]
     if not include_acked:
         items = [item for item in items if not item.get("acked")]
     return {"items": items}
@@ -1170,7 +1259,7 @@ async def ack_items(
     authorization: Optional[str] = Header(default=None),
     x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
 ) -> Dict[str, Any]:
-    require_auth(authorization, x_api_key)
+    auth = require_auth(authorization, x_api_key)
     ids = list(body.ids or [])
     if body.id:
         ids.append(body.id)
@@ -1184,7 +1273,7 @@ async def ack_items(
         items = _load_items()
         wanted = set(unique_ids)
         for item in items:
-            if item.get("id") in wanted and item.get("status") == "done":
+            if item.get("id") in wanted and item.get("status") == "done" and _item_room(item) == auth.get("room", MAIN_ROOM):
                 if not item.get("acked"):
                     item["acked"] = True
                     acked_count += 1
@@ -1198,9 +1287,9 @@ async def agent_chat_feed(
     authorization: Optional[str] = Header(default=None),
     x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
 ) -> Dict[str, Any]:
-    require_auth(authorization, x_api_key)
+    auth = require_auth(authorization, x_api_key)
     with _storage_lock:
-        items = _load_items()
+        items = [i for i in _load_items() if _item_room(i) == auth.get("room", MAIN_ROOM)]
     return {"items": items[-100:]}
 
 
@@ -1227,6 +1316,7 @@ async def push_subscribe(
         "endpoint": body.endpoint,
         "keys": {"p256dh": body.keys.p256dh, "auth": body.keys.auth},
         "email": payload.get("email", ""),
+        "room": _room_for_email(payload.get("email", "")) or MAIN_ROOM,
         "created_at": _now_iso(),
     }
     with _storage_lock:
@@ -1330,6 +1420,7 @@ async def upload_file(
         "content_type": file.content_type or "application/octet-stream",
         "sha256": digest.hexdigest(),
         "uploaded_by": payload.get("email", ""),
+        "room": _room_for_email(payload.get("email", "")) or MAIN_ROOM,
         "created_at": _now_iso(),
     }
     with _storage_lock:
@@ -1353,12 +1444,11 @@ async def download_file(
     x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
 ):
     # 업로드는 세션만 허용하지만, 다운로드는 뮤즈/피클도 API 키로 받을 수 있다.
-    if not _has_valid_api_key(x_api_key):
-        require_session(authorization)
+    auth = require_auth(authorization, x_api_key)
 
     with _storage_lock:
         metadata = _load_upload_index().get(file_id)
-    if not metadata:
+    if not metadata or str(metadata.get("room") or MAIN_ROOM) != auth.get("room", MAIN_ROOM):
         raise HTTPException(status_code=404, detail="파일을 찾을 수 없습니다.")
 
     if _db_enabled():

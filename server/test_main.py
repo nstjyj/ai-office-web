@@ -23,6 +23,7 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setenv("RELAY_SHARED_KEY", "test-shared-key")
     monkeypatch.delenv("RELAY_MUSE_KEY", raising=False)
     monkeypatch.delenv("RELAY_PICKLE_KEY", raising=False)
+    monkeypatch.delenv("FAMILY_ROOMS_JSON", raising=False)
     monkeypatch.setenv("GOOGLE_CLIENT_ID", "test-google-client-id")
     monkeypatch.setenv("ALLOWED_EMAILS", "owner@example.com, second@example.com")
     monkeypatch.setenv("SESSION_SECRET", "test-session-secret")
@@ -40,7 +41,7 @@ def session_headers(email="owner@example.com"):
 def test_health(client):
     response = client.get("/health")
     assert response.status_code == 200
-    assert response.json() == {"status": "ok", "storage": "file", "keys": "shared"}
+    assert response.json() == {"status": "ok", "storage": "file", "keys": "shared", "rooms": 1}
 
 
 def test_auth_rejected_without_credentials(client):
@@ -540,3 +541,34 @@ def test_separated_keys_force_identity(client, monkeypatch):
         headers=pickle_headers,
     ).json()["item"]
     assert replied["reply_author"] == "pickle"
+
+
+def test_family_rooms_isolated(client, monkeypatch):
+    import json as _json
+    monkeypatch.setenv("FAMILY_ROOMS_JSON", _json.dumps([
+        {"id": "dad", "emails": ["dad@example.com"], "muse_key": "dad-muse", "pickle_key": "dad-pickle"},
+        {"id": "mom", "emails": ["mom@example.com"], "muse_key": "mom-muse", "pickle_key": "mom-pickle"},
+        {"id": "brother", "emails": ["bro@example.com"], "muse_key": "bro-muse", "pickle_key": "bro-pickle"},
+    ]))
+    assert client.get("/health").json()["rooms"] == 4
+    # 아빠가 자기 방에 글
+    r = client.post("/api/muse-chat/send", json={"message": "아빠 질문", "source": "web"},
+                    headers=session_headers("dad@example.com"))
+    assert r.status_code == 200 and r.json()["item"]["room"] == "dad"
+    dad_id = r.json()["item"]["id"]
+    # 윤제형 방/엄마 방에서는 안 보임
+    assert client.get("/api/agent-chat/feed", headers=session_headers()).json()["items"] == []
+    assert client.get("/api/agent-chat/feed", headers=session_headers("mom@example.com")).json()["items"] == []
+    assert len(client.get("/api/agent-chat/feed", headers=session_headers("dad@example.com")).json()["items"]) == 1
+    # 엄마 AI 키로는 아빠 글에 답 못 함, 아빠 AI 키로는 가능
+    assert client.post("/api/muse-chat/reply", json={"id": dad_id, "reply": "x"},
+                       headers={"X-API-Key": "mom-muse"}).status_code == 404
+    assert client.get("/api/muse-chat/signal?source=web",
+                      headers={"X-API-Key": "mom-muse"}).json()["count"] == 0
+    assert client.post("/api/muse-chat/reply", json={"id": dad_id, "reply": "아빠 답"},
+                       headers={"X-API-Key": "dad-muse"}).status_code == 200
+    # 가족 이메일 구글 로그인 허용, 모르는 이메일 거부
+    monkeypatch.setattr(main, "verify_google_id_token",
+                        lambda t: {"email": "bro@example.com", "email_verified": True, "name": "형"})
+    r = client.post("/api/auth/google", json={"id_token": "x"})
+    assert r.status_code == 200 and r.json()["room"] == "brother"
