@@ -21,9 +21,11 @@ import hmac
 import json
 import os
 import re
+import struct
 import threading
 import time
 import uuid
+import zlib
 from collections import defaultdict, deque
 from datetime import datetime, timezone
 from pathlib import Path
@@ -31,7 +33,7 @@ from typing import Any, Deque, Dict, List, Literal, Optional
 
 from fastapi import BackgroundTasks, FastAPI, File, Header, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
 
 try:  # 테스트에서 verify_google_id_token을 목으로 교체할 수 있게 분리한다.
@@ -267,7 +269,7 @@ def _send_push_notifications(
     private_key = _vapid_keys().get("private_key")
     subject = _env("VAPID_SUBJECT", "mailto:nstjyj@gmail.com")
     payload = json.dumps(
-        {"title": title, "body": body, "url": "./"}, ensure_ascii=False
+        {"title": title, "body": body, "url": "./", "icon": "https://ai-office-relay-rwd9.onrender.com/icon-192.png", "badge": "https://ai-office-relay-rwd9.onrender.com/badge-96.png"}, ensure_ascii=False
     )
     with _storage_lock:
         subscriptions = _load_push_subscriptions()
@@ -623,6 +625,137 @@ def _next_meeting_item(
 # ---------------------------------------------------------------------------
 # 기본/인증 API
 # ---------------------------------------------------------------------------
+
+
+
+# ---------------------------------------------------------------------------
+# 알림/홈 화면 아이콘 (로봇 PNG)
+# GitHub 커넥터가 바이너리 파일을 올리지 못해, 서버가 PNG를 직접 생성한다.
+# ---------------------------------------------------------------------------
+
+_icon_cache: Dict[str, bytes] = {}
+
+
+def _png_bytes(size: int, pixel) -> bytes:
+    """RGBA 픽셀 함수로 PNG 바이트를 만든다."""
+    raw = bytearray()
+    for y in range(size):
+        raw.append(0)
+        for x in range(size):
+            raw.extend(pixel(x / size, y / size))
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return (
+            struct.pack(">I", len(data))
+            + kind
+            + data
+            + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+        )
+
+    ihdr = struct.pack(">IIBBBBB", size, size, 8, 6, 0, 0, 0)
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", ihdr)
+        + chunk(b"IDAT", zlib.compress(bytes(raw), 9))
+        + chunk(b"IEND", b"")
+    )
+
+
+def _robot_icon_png(size: int, badge: bool = False) -> bytes:
+    """🤖 로봇 아이콘 PNG. badge는 투명 배경에 흰 실루엣이다."""
+    key = f"{size}-{'badge' if badge else 'icon'}"
+    if key in _icon_cache:
+        return _icon_cache[key]
+
+    teal = (15, 118, 110, 255)
+    light = (226, 232, 240, 255)
+    dark = (30, 41, 59, 255)
+    cyan = (34, 211, 238, 255)
+    white = (255, 255, 255, 255)
+    clear = (0, 0, 0, 0)
+
+    def rounded(x, y, x0, y0, x1, y1, r):
+        if not (x0 <= x <= x1 and y0 <= y <= y1):
+            return False
+        cx = min(max(x, x0 + r), x1 - r)
+        cy = min(max(y, y0 + r), y1 - r)
+        return (x - cx) ** 2 + (y - cy) ** 2 <= r * r
+
+    def circle(x, y, cx, cy, r):
+        return (x - cx) ** 2 + (y - cy) ** 2 <= r * r
+
+    def pixel(x, y):
+        if badge:
+            # 안드로이드 배지: 투명 배경 + 흰 로봇 실루엣
+            if circle(x, y, 0.5, 0.16, 0.055):
+                return white
+            if 0.475 <= x <= 0.525 and 0.16 <= y <= 0.30:
+                return white
+            if rounded(x, y, 0.14, 0.44, 0.22, 0.62, 0.04):
+                return white
+            if rounded(x, y, 0.78, 0.44, 0.86, 0.62, 0.04):
+                return white
+            if rounded(x, y, 0.20, 0.28, 0.80, 0.82, 0.14):
+                # 눈/입은 투명하게 뚫어 실루엣으로 보이게 한다
+                if circle(x, y, 0.38, 0.52, 0.065) or circle(x, y, 0.62, 0.52, 0.065):
+                    return clear
+                if rounded(x, y, 0.40, 0.66, 0.60, 0.705, 0.02):
+                    return clear
+                return white
+            return clear
+        color = teal
+        if circle(x, y, 0.5, 0.155, 0.05):
+            color = cyan
+        elif 0.478 <= x <= 0.522 and 0.155 <= y <= 0.29:
+            color = light
+        elif rounded(x, y, 0.155, 0.45, 0.225, 0.61, 0.035):
+            color = light
+        elif rounded(x, y, 0.775, 0.45, 0.845, 0.61, 0.035):
+            color = light
+        elif rounded(x, y, 0.21, 0.28, 0.79, 0.80, 0.13):
+            color = light
+            if rounded(x, y, 0.28, 0.38, 0.72, 0.72, 0.10):
+                color = dark
+                if circle(x, y, 0.41, 0.52, 0.055) or circle(x, y, 0.59, 0.52, 0.055):
+                    color = cyan
+                elif rounded(x, y, 0.43, 0.635, 0.57, 0.67, 0.017):
+                    color = cyan
+        return color
+
+    data = _png_bytes(size, pixel)
+    _icon_cache[key] = data
+    return data
+
+
+def _icon_response(size: int, badge: bool = False) -> Response:
+    return Response(
+        content=_robot_icon_png(size, badge=badge),
+        media_type="image/png",
+        headers={
+            "Cache-Control": "public, max-age=86400",
+            "Access-Control-Allow-Origin": "*",
+        },
+    )
+
+
+@app.get("/icon-192.png")
+async def icon_192() -> Response:
+    return _icon_response(192)
+
+
+@app.get("/icon-512.png")
+async def icon_512() -> Response:
+    return _icon_response(512)
+
+
+@app.get("/badge-96.png")
+async def badge_96() -> Response:
+    return _icon_response(96, badge=True)
+
+
+@app.get("/apple-touch-icon.png")
+async def apple_touch_icon() -> Response:
+    return _icon_response(180)
 
 
 @app.get("/health")

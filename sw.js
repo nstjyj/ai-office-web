@@ -17,6 +17,8 @@ self.addEventListener("push", (event) => {
   const title = data.title || "🏢 AI 비서실";
   const options = {
     body: data.body || "새 소식이 있어요.",
+    icon: data.icon || "https://ai-office-relay-rwd9.onrender.com/icon-192.png",
+    badge: data.badge || "https://ai-office-relay-rwd9.onrender.com/badge-96.png",
     tag: "ai-office",
     renotify: true,
     data: { url: data.url || "./" }

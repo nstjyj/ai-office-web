@@ -402,3 +402,12 @@ def test_push_expired_subscription_removed(client, monkeypatch):
     monkeypatch.setattr(main, "webpush", failing_webpush)
     main._send_push_notifications("제목", "본문")
     assert main._load_push_subscriptions() == []
+
+
+def test_robot_icon_png_endpoints(client):
+    for path in ("/icon-192.png", "/icon-512.png", "/badge-96.png", "/apple-touch-icon.png"):
+        response = client.get(path)
+        assert response.status_code == 200
+        assert response.headers["content-type"].startswith("image/png")
+        assert response.content[:8] == b"\x89PNG\r\n\x1a\n"
+        assert len(response.content) > 200
