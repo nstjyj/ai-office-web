@@ -1100,16 +1100,49 @@
           const turnBadge = isMeeting ? `<span class="meeting-badge">회의 ${item.turn_index}/${item.max_turns}</span>` : "";
 
           if (!isMeeting || item.turn_index === 1) {
-            // 1턴은 머리말 떼고 주제 원문만 사용자 말풍선으로 표시
-            const userRow = document.createElement("div");
-            userRow.className = "msg-row user";
-            userRow.dataset.id = item.id;
-            const cleanText = isMeeting ? stripTurn1Prefix(item.message) : item.message;
-            userRow.innerHTML = `
-              ${turnBadge}
-              <div class="bubble user">${formatMessageHtml(cleanText)}</div>
-            `;
-            area.appendChild(userRow);
+            const rawText = isMeeting ? stripTurn1Prefix(item.message) : item.message;
+            const pickleMatch = rawText.match(/^\[(?:장짠지|피클(?:\s*AI)?)\]\s*/);
+            const museMatch = rawText.match(/^\[(?:아인슈타인|아인이|메타\s*뮤즈)\]\s*/);
+            const isAutoFromMuseToPickle = !isMeeting && item.source === "pickle" && /^(?:짠지\s*형|피클)/.test(rawText);
+
+            if (pickleMatch) {
+              const aiRow = document.createElement("div");
+              aiRow.className = "msg-row ai";
+              aiRow.dataset.id = item.id;
+              aiRow.innerHTML = `
+                <div class="ai-header">
+                  <div class="avatar pickle">P</div>
+                  <span class="sender-name">피클 AI (장짠지)</span>
+                  ${turnBadge}
+                </div>
+                <div class="bubble pickle">${formatMessageHtml(rawText.slice(pickleMatch[0].length))}</div>
+              `;
+              area.appendChild(aiRow);
+            } else if (museMatch || isAutoFromMuseToPickle) {
+              const cleanMuseText = museMatch ? rawText.slice(museMatch[0].length) : rawText;
+              const aiRow = document.createElement("div");
+              aiRow.className = "msg-row ai";
+              aiRow.dataset.id = item.id;
+              aiRow.innerHTML = `
+                <div class="ai-header">
+                  <div class="avatar muse">M</div>
+                  <span class="sender-name">메타 뮤즈 (아인슈타인)</span>
+                  ${turnBadge}
+                </div>
+                <div class="bubble muse">${formatMessageHtml(cleanMuseText)}</div>
+              `;
+              area.appendChild(aiRow);
+            } else {
+              // 진짜 사용자가 올린 글만 오른쪽 사용자 말풍선으로 표시
+              const userRow = document.createElement("div");
+              userRow.className = "msg-row user";
+              userRow.dataset.id = item.id;
+              userRow.innerHTML = `
+                ${turnBadge}
+                <div class="bubble user">${formatMessageHtml(rawText)}</div>
+              `;
+              area.appendChild(userRow);
+            }
           } else {
             // 2턴 이후 중계문은 가운데 한 줄 배지로 접기
             const targetLabel = item.source === "pickle" ? "피클AI" : "장아인";
