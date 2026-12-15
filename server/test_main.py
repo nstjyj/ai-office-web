@@ -288,3 +288,100 @@ def test_rate_limit_returns_429_with_retry_after(client, monkeypatch):
     response = client.get("/api/muse-chat/signal", headers=API_HEADERS)
     assert response.status_code == 429
     assert int(response.headers["retry-after"]) >= 1
+
+
+def test_push_disabled_without_vapid_keys(client, monkeypatch):
+    monkeypatch.delenv("VAPID_PUBLIC_KEY", raising=False)
+    monkeypatch.delenv("VAPID_PRIVATE_KEY", raising=False)
+    response = client.get("/api/push/vapid-public-key")
+    assert response.status_code == 200
+    assert response.json() == {"enabled": False, "public_key": None}
+    # 푸시가 꺼져 있어도 send/reply는 정상 동작해야 한다.
+    sent = client.post(
+        "/api/muse-chat/send",
+        headers=API_HEADERS,
+        json={"message": "푸시 꺼짐 테스트", "source": "web"},
+    )
+    assert sent.status_code == 200
+
+
+def test_push_subscribe_and_notify(client, monkeypatch):
+    monkeypatch.setenv("VAPID_PUBLIC_KEY", "test-public-key")
+    monkeypatch.setenv("VAPID_PRIVATE_KEY", "test-private-key")
+    monkeypatch.setenv("VAPID_SUBJECT", "mailto:owner@example.com")
+
+    key_response = client.get("/api/push/vapid-public-key")
+    assert key_response.json() == {"enabled": True, "public_key": "test-public-key"}
+
+    subscription = {
+        "endpoint": "https://push.example.com/sub/1",
+        "keys": {"p256dh": "p256dh-value", "auth": "auth-value"},
+    }
+    # 구독은 로그인 세션이 필요하다.
+    assert client.post("/api/push/subscribe", json=subscription).status_code == 401
+    subscribed = client.post(
+        "/api/push/subscribe", headers=session_headers(), json=subscription
+    )
+    assert subscribed.status_code == 200
+    assert subscribed.json() == {"ok": True, "enabled": True}
+    # 같은 endpoint 재구독은 중복 저장되지 않는다.
+    client.post("/api/push/subscribe", headers=session_headers(), json=subscription)
+    assert len(main._load_push_subscriptions()) == 1
+
+    calls = []
+    monkeypatch.setattr(
+        main, "webpush", lambda **kwargs: calls.append(kwargs)
+    )
+
+    # 형 본인이 쓴 글은 본인에게 알리지 않는다.
+    client.post(
+        "/api/muse-chat/send",
+        headers=session_headers(),
+        json={"message": "내 글", "source": "web"},
+    )
+    assert calls == []
+
+    # API 키로 올라온 글과 답장은 알린다. 본문에 글 내용은 없어야 한다.
+    sent = client.post(
+        "/api/muse-chat/send",
+        headers=API_HEADERS,
+        json={"message": "비밀 내용", "source": "web"},
+    )
+    item_id = sent.json()["item"]["id"]
+    client.post(
+        "/api/muse-chat/reply",
+        headers=API_HEADERS,
+        json={"id": item_id, "reply": "비밀 답장"},
+    )
+    assert len(calls) == 2
+    for call in calls:
+        assert call["subscription_info"]["endpoint"] == subscription["endpoint"]
+        assert "비밀" not in call["data"]
+        assert call["vapid_claims"] == {"sub": "mailto:owner@example.com"}
+
+
+def test_push_expired_subscription_removed(client, monkeypatch):
+    monkeypatch.setenv("VAPID_PUBLIC_KEY", "test-public-key")
+    monkeypatch.setenv("VAPID_PRIVATE_KEY", "test-private-key")
+    client.post(
+        "/api/push/subscribe",
+        headers=session_headers(),
+        json={
+            "endpoint": "https://push.example.com/sub/dead",
+            "keys": {"p256dh": "p", "auth": "a"},
+        },
+    )
+    assert len(main._load_push_subscriptions()) == 1
+
+    class FakeResponse:
+        status_code = 410
+
+    class FakeWebPushException(Exception):
+        response = FakeResponse()
+
+    def failing_webpush(**kwargs):
+        raise FakeWebPushException("gone")
+
+    monkeypatch.setattr(main, "webpush", failing_webpush)
+    main._send_push_notifications("제목", "본문")
+    assert main._load_push_subscriptions() == []

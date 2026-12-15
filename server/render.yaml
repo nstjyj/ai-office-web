@@ -2,7 +2,6 @@ services:
   - type: web
     name: ai-office-relay
     runtime: python
-    rootDir: server
     plan: free
     buildCommand: pip install -r requirements.txt
     startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT
@@ -19,6 +18,12 @@ services:
         sync: false
       - key: SESSION_SECRET
         generateValue: true
+      - key: VAPID_PUBLIC_KEY
+        sync: false
+      - key: VAPID_PRIVATE_KEY
+        sync: false
+      - key: VAPID_SUBJECT
+        value: mailto:nstjyj@gmail.com
       - key: CORS_ORIGINS
         value: https://nstjyj.github.io
       - key: DATA_DIR

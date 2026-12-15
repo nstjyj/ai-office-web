@@ -8,6 +8,8 @@
 - GOOGLE_CLIENT_ID: Google 로그인 OAuth 클라이언트 ID
 - ALLOWED_EMAILS: 로그인 허용 이메일(쉼표 구분)
 - SESSION_SECRET: 세션 토큰 HMAC 서명 키
+- VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY / VAPID_SUBJECT: 웹 푸시 알림용
+  (없으면 푸시만 비활성화되고 나머지 기능은 그대로 동작한다)
 """
 
 from __future__ import annotations
@@ -26,7 +28,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Deque, Dict, List, Literal, Optional
 
-from fastapi import FastAPI, File, Header, HTTPException, Query, Request, UploadFile
+from fastapi import BackgroundTasks, FastAPI, File, Header, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
@@ -37,6 +39,12 @@ try:  # 테스트에서 verify_google_id_token을 목으로 교체할 수 있게
 except Exception:  # pragma: no cover - 의존성이 없을 때의 방어 코드
     google_requests = None  # type: ignore[assignment]
     google_id_token = None  # type: ignore[assignment]
+
+try:  # 웹 푸시 라이브러리가 없어도 서버는 떠야 한다.
+    from pywebpush import WebPushException, webpush
+except Exception:  # pragma: no cover
+    WebPushException = None  # type: ignore[assignment]
+    webpush = None  # type: ignore[assignment]
 
 
 SESSION_TTL_SECONDS = 86400
@@ -143,6 +151,73 @@ def _load_upload_index() -> Dict[str, Dict[str, Any]]:
 
 def _save_upload_index(index: Dict[str, Dict[str, Any]]) -> None:
     _atomic_write_json(_upload_index_path(), index)
+
+
+def _push_subscriptions_path() -> Path:
+    return _data_dir() / "push_subscriptions.json"
+
+
+def _load_push_subscriptions() -> List[Dict[str, Any]]:
+    data = _read_json(_push_subscriptions_path(), {"subscriptions": []})
+    if isinstance(data, dict) and isinstance(data.get("subscriptions"), list):
+        return [sub for sub in data["subscriptions"] if isinstance(sub, dict)]
+    return []
+
+
+def _save_push_subscriptions(subscriptions: List[Dict[str, Any]]) -> None:
+    _atomic_write_json(_push_subscriptions_path(), {"subscriptions": subscriptions})
+
+
+def _push_enabled() -> bool:
+    return bool(
+        webpush is not None
+        and _env("VAPID_PUBLIC_KEY")
+        and _env("VAPID_PRIVATE_KEY")
+    )
+
+
+def _send_push_notifications(
+    title: str, body: str, exclude_email: str = ""
+) -> None:
+    """구독자들에게 짧은 푸시를 보낸다. 본문에 글 내용은 넣지 않는다."""
+    if not _push_enabled():
+        return
+    private_key = _env("VAPID_PRIVATE_KEY")
+    subject = _env("VAPID_SUBJECT", "mailto:nstjyj@gmail.com")
+    payload = json.dumps(
+        {"title": title, "body": body, "url": "./"}, ensure_ascii=False
+    )
+    with _storage_lock:
+        subscriptions = _load_push_subscriptions()
+    dead_endpoints = set()
+    for sub in subscriptions:
+        if exclude_email and sub.get("email") == exclude_email:
+            continue
+        endpoint = str(sub.get("endpoint") or "")
+        keys = sub.get("keys") or {}
+        if not endpoint or not keys.get("p256dh") or not keys.get("auth"):
+            continue
+        try:
+            webpush(
+                subscription_info={"endpoint": endpoint, "keys": keys},
+                data=payload,
+                vapid_private_key=private_key,
+                vapid_claims={"sub": subject},
+                timeout=10,
+                ttl=3600,
+            )
+        except Exception as exc:  # 만료 구독은 지우고, 나머지는 조용히 넘긴다.
+            status = getattr(getattr(exc, "response", None), "status_code", None)
+            if status in (404, 410):
+                dead_endpoints.add(endpoint)
+    if dead_endpoints:
+        with _storage_lock:
+            remaining = [
+                sub
+                for sub in _load_push_subscriptions()
+                if sub.get("endpoint") not in dead_endpoints
+            ]
+            _save_push_subscriptions(remaining)
 
 
 def _now_iso() -> str:
@@ -310,6 +385,21 @@ class ReplyRequest(BaseModel):
 class ProgressRequest(BaseModel):
     id: str = Field(min_length=1)
     status: str = Field(min_length=1, max_length=100)
+
+
+class PushKeys(BaseModel):
+    p256dh: str = Field(min_length=1)
+    auth: str = Field(min_length=1)
+
+
+class PushSubscribeRequest(BaseModel):
+    endpoint: str = Field(min_length=1, max_length=2000)
+    keys: PushKeys
+    expirationTime: Optional[float] = None
+
+
+class PushUnsubscribeRequest(BaseModel):
+    endpoint: str = Field(min_length=1, max_length=2000)
 
 
 class AckRequest(BaseModel):
@@ -495,10 +585,11 @@ async def auth_google(body: GoogleAuthRequest) -> Dict[str, Any]:
 @app.post("/api/muse-chat/send")
 async def send_message(
     body: SendRequest,
+    background_tasks: BackgroundTasks,
     authorization: Optional[str] = Header(default=None),
     x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
 ) -> Dict[str, Any]:
-    require_auth(authorization, x_api_key)
+    auth = require_auth(authorization, x_api_key)
     message = body.message.strip()
     if not message:
         raise HTTPException(status_code=400, detail="메시지가 비어 있습니다.")
@@ -530,6 +621,13 @@ async def send_message(
         items.append(item)
         _save_items(items)
 
+    # 형이 직접 쓴 글은 형 본인에게는 알리지 않는다.
+    background_tasks.add_task(
+        _send_push_notifications,
+        "🏢 AI 비서실",
+        "새 글이 올라왔어요.",
+        auth.get("email", ""),
+    )
     return {"ok": True, "item": item}
 
 
@@ -570,6 +668,7 @@ async def pending_items(
 @app.post("/api/muse-chat/reply")
 async def reply_item(
     body: ReplyRequest,
+    background_tasks: BackgroundTasks,
     authorization: Optional[str] = Header(default=None),
     x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
 ) -> Dict[str, Any]:
@@ -596,6 +695,9 @@ async def reply_item(
             items.append(next_item)
         _save_items(items)
 
+    background_tasks.add_task(
+        _send_push_notifications, "🏢 AI 비서실", "새 답장이 도착했어요."
+    )
     return {"ok": True, "item": item, "next_item": next_item}
 
 
@@ -675,6 +777,58 @@ async def agent_chat_feed(
     with _storage_lock:
         items = _load_items()
     return {"items": items[-100:]}
+
+
+# ---------------------------------------------------------------------------
+# 웹 푸시 알림 API
+# ---------------------------------------------------------------------------
+
+
+@app.get("/api/push/vapid-public-key")
+async def push_vapid_public_key() -> Dict[str, Any]:
+    public_key = _env("VAPID_PUBLIC_KEY")
+    return {"enabled": _push_enabled(), "public_key": public_key or None}
+
+
+@app.post("/api/push/subscribe")
+async def push_subscribe(
+    body: PushSubscribeRequest,
+    authorization: Optional[str] = Header(default=None),
+) -> Dict[str, Any]:
+    payload = require_session(authorization)
+    if not body.endpoint.startswith("https://"):
+        raise HTTPException(status_code=400, detail="구독 주소가 올바르지 않습니다.")
+    subscription = {
+        "endpoint": body.endpoint,
+        "keys": {"p256dh": body.keys.p256dh, "auth": body.keys.auth},
+        "email": payload.get("email", ""),
+        "created_at": _now_iso(),
+    }
+    with _storage_lock:
+        subscriptions = [
+            sub
+            for sub in _load_push_subscriptions()
+            if sub.get("endpoint") != body.endpoint
+        ]
+        subscriptions.append(subscription)
+        _save_push_subscriptions(subscriptions)
+    return {"ok": True, "enabled": _push_enabled()}
+
+
+@app.post("/api/push/unsubscribe")
+async def push_unsubscribe(
+    body: PushUnsubscribeRequest,
+    authorization: Optional[str] = Header(default=None),
+) -> Dict[str, Any]:
+    require_session(authorization)
+    with _storage_lock:
+        subscriptions = [
+            sub
+            for sub in _load_push_subscriptions()
+            if sub.get("endpoint") != body.endpoint
+        ]
+        _save_push_subscriptions(subscriptions)
+    return {"ok": True}
 
 
 # ---------------------------------------------------------------------------

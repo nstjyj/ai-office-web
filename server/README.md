@@ -32,12 +32,9 @@ AI 비서실 웹 화면, 뮤즈, 피클이 서로 질문과 답변을 주고받�
 기존 서버 주소(`https://ai-office-relay-rwd9.onrender.com`)를 계속 쓰고 싶다면 이 방법이 좋습니다.
 주소가 바뀌지 않으므로 웹 화면의 서버 주소를 고칠 필요가 없습니다.
 
-1. 이 코드는 `ai-office-web` 저장소의 `server` 폴더에 들어 있습니다.
+1. 이 폴더의 파일들을 GitHub 저장소에 올립니다.
 2. Render 대시보드에서 기존 AI 비서실 릴레이 서비스를 엽니다.
-3. **Settings**에서 연결된 GitHub 저장소를 `ai-office-web`으로 바꾸고, **Root Directory**를 `server`로 설정합니다.
-   - Build Command: `pip install -r requirements.txt`
-   - Start Command: `uvicorn main:app --host 0.0.0.0 --port $PORT`
-   - Health Check Path: `/health`
+3. **Settings**에서 연결된 GitHub 저장소를 새 저장소로 바꿉니다.
 4. 아래 **환경변수**를 모두 입력합니다.
 5. **Manual Deploy → Deploy latest commit**을 눌러 배포합니다.
 6. 배포가 끝나면 브라우저에서 `https://ai-office-relay-rwd9.onrender.com/health`를 엽니다.
@@ -47,11 +44,11 @@ AI 비서실 웹 화면, 뮤즈, 피클이 서로 질문과 답변을 주고받�
 
 ### 방법 B: 새 Render 서비스 만들기
 
-1. 이 코드는 `ai-office-web` 저장소의 `server` 폴더에 들어 있습니다.
+1. 이 폴더의 파일들을 GitHub 저장소에 올립니다.
 2. Render 대시보드에서 **New → Web Service**를 선택합니다.
-3. `ai-office-web` GitHub 저장소를 연결합니다.
-4. **Root Directory**를 `server`로 설정합니다.
-5. 아래 값을 직접 입력합니다.
+3. 방금 만든 GitHub 저장소를 연결합니다.
+4. Render가 `render.yaml`을 읽으면 기본 설정이 자동으로 채워집니다.
+5. 자동으로 채워지지 않으면 아래 값을 직접 입력합니다.
    - Runtime: `Python`
    - Build Command: `pip install -r requirements.txt`
    - Start Command: `uvicorn main:app --host 0.0.0.0 --port $PORT`
@@ -73,6 +70,9 @@ Render 서비스의 **Environment** 메뉴에서 아래 값을 입력합니다.
 | `GOOGLE_CLIENT_ID` | 필수 | 웹 화면 `config.js`의 Google 클라이언트 ID | Google 로그인 토큰이 우리 서비스용인지 확인합니다. |
 | `ALLOWED_EMAILS` | 필수 | 허용할 이메일 | 예: `name@example.com` 여러 명이면 쉼표로 구분합니다. |
 | `SESSION_SECRET` | 필수 | 길고 무작위한 문자열 | 로그인 세션 토큰을 서명합니다. `render.yaml`로 만들면 자동 생성될 수 있습니다. 직접 만들 경우 32자 이상 무작위 문자열을 권장합니다. |
+| `VAPID_PUBLIC_KEY` | 푸시 알림용 | VAPID 공개키 | 웹 푸시 알림에 씁니다. 없으면 푸시만 꺼집니다. |
+| `VAPID_PRIVATE_KEY` | 푸시 알림용 | VAPID 개인키 | 코드·채팅에 적지 말고 Render 환경변수에만 입력하세요. |
+| `VAPID_SUBJECT` | 선택 | `mailto:이메일` | 푸시 발신자 연락처입니다. |
 | `CORS_ORIGINS` | 선택 | `https://nstjyj.github.io` | 웹 화면이 서버를 호출할 수 있게 허용할 주소입니다. 기본값도 같습니다. |
 | `DATA_DIR` | 선택 | `./data` | 질문·답변 JSON 파일을 저장할 폴더입니다. |
 | `UPLOAD_DIR` | 선택 | `./uploads` | 업로드한 파일과 메타데이터를 저장할 폴더입니다. |

@@ -587,6 +587,7 @@
       <div class="brand">🏢 AI 비서실</div>
       <div class="user-area">
         <span id="userEmailLabel"></span>
+        <button class="logout-btn" id="pushBtn" onclick="enablePush()">🔔 알림 켜기</button>
         <button class="logout-btn" onclick="logout()">로그아웃</button>
       </div>
     </header>
@@ -733,12 +734,92 @@
       document.getElementById("appShell").style.display = "flex";
       document.getElementById("userEmailLabel").innerText = localStorage.getItem("ai_office_email") || "";
       initComposerState();
+      initPush();
       pollDirectives();
       pollFeed();
       if (directiveTimer) clearInterval(directiveTimer);
       if (roomTimer) clearInterval(roomTimer);
       directiveTimer = setInterval(pollDirectives, 25000);
       roomTimer = setInterval(pollFeed, 28000);
+    }
+
+
+    /* 웹 푸시 알림 */
+    function urlBase64ToUint8Array(base64String) {
+      const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
+      const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
+      const rawData = window.atob(base64);
+      const outputArray = new Uint8Array(rawData.length);
+      for (let i = 0; i < rawData.length; ++i) {
+        outputArray[i] = rawData.charCodeAt(i);
+      }
+      return outputArray;
+    }
+
+    function updatePushButton() {
+      const btn = document.getElementById("pushBtn");
+      if (!btn) return;
+      if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) {
+        btn.style.display = "none";
+        return;
+      }
+      if (Notification.permission === "granted") {
+        btn.innerText = "🔔 알림 켜짐";
+      } else if (Notification.permission === "denied") {
+        btn.innerText = "🔕 알림 차단됨";
+      } else {
+        btn.innerText = "🔔 알림 켜기";
+      }
+    }
+
+    async function subscribePush() {
+      const registration = await navigator.serviceWorker.register("./sw.js");
+      await navigator.serviceWorker.ready;
+      const keyRes = await fetch(`${BASE_URL}/api/push/vapid-public-key`);
+      const keyData = await keyRes.json();
+      if (!keyData.enabled || !keyData.public_key) {
+        throw new Error("서버 알림이 아직 준비되지 않았어요.");
+      }
+      let subscription = await registration.pushManager.getSubscription();
+      if (!subscription) {
+        subscription = await registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(keyData.public_key)
+        });
+      }
+      await apiFetch("/api/push/subscribe", {
+        method: "POST",
+        body: JSON.stringify(subscription.toJSON())
+      });
+    }
+
+    async function enablePush() {
+      try {
+        if (!("Notification" in window)) {
+          alert("이 브라우저는 알림을 지원하지 않아요.");
+          return;
+        }
+        const permission = await Notification.requestPermission();
+        updatePushButton();
+        if (permission !== "granted") {
+          alert("알림이 허용되지 않았어요. 브라우저 설정에서 알림을 허용해 주세요.");
+          return;
+        }
+        await subscribePush();
+        updatePushButton();
+        alert("알림이 켜졌어요. 새 글·답장이 오면 알려드릴게요.");
+      } catch (e) {
+        alert("알림 켜기에 실패했어요: " + e.message);
+      }
+    }
+
+    async function initPush() {
+      updatePushButton();
+      // 이미 허용한 경우에만 조용히 구독을 다시 등록한다.
+      if ("Notification" in window && Notification.permission === "granted" && getToken()) {
+        try { await subscribePush(); } catch (e) { /* 조용히 넘어간다 */ }
+        updatePushButton();
+      }
     }
 
     function switchTab(name, el) {
