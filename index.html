@@ -558,6 +558,15 @@
       .msg-row { max-width: 88%; }
       .tab-btn { font-size: 13px; padding: 10px 6px; }
     }
+    .msg-link {
+      color: #0284c7;
+      text-decoration: underline;
+      font-weight: 600;
+      word-break: break-all;
+    }
+    .bubble.user .msg-link {
+      color: #bae6fd;
+    }
   </style>
 </head>
 <body>
@@ -1003,7 +1012,7 @@
             const cleanText = isMeeting ? stripTurn1Prefix(item.message) : item.message;
             userRow.innerHTML = `
               ${turnBadge}
-              <div class="bubble user">${escapeHtml(cleanText)}</div>
+              <div class="bubble user">${formatMessageHtml(cleanText)}</div>
             `;
             area.appendChild(userRow);
           } else {
@@ -1050,7 +1059,7 @@
                 <span class="sender-name">${nameText}</span>
                 ${turnBadge}
               </div>
-              <div class="bubble ${cls}">${escapeHtml(item.reply)}</div>
+              <div class="bubble ${cls}">${formatMessageHtml(item.reply)}</div>
             `;
             area.appendChild(aiRow);
           }
@@ -1068,6 +1077,21 @@
         .replace(/</g, "&lt;")
         .replace(/>/g, "&gt;")
         .replace(/"/g, "&quot;");
+    }
+
+    function formatMessageHtml(str) {
+      let html = escapeHtml(str);
+      // 1) [라벨](https://...) 마크다운 링크 먼저 치환
+      html = html.replace(/\[([^\]]+)\]\((https?:\/\/[^\s<>"')]+)\)/g, (_, label, url) => {
+        return `<a class="msg-link" href="${url}" target="_blank" rel="noopener noreferrer">${label}</a>`;
+      });
+      // 2) 태그 밖 일반 URL 치환 (이미 href="..." 안에 있는 건 건드리지 않음)
+      html = html.replace(/(^|[^"'>=])(https?:\/\/[^\s<>"')\]]+)/g, (m, prefix, url) => {
+        const cleanUrl = url.replace(/[.,!?]+$/, "");
+        const trail = url.slice(cleanUrl.length);
+        return `${prefix}<a class="msg-link" href="${cleanUrl}" target="_blank" rel="noopener noreferrer">${cleanUrl}</a>${trail}`;
+      });
+      return html;
     }
 
     window.onload = function () {
