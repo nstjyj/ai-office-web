@@ -380,7 +380,7 @@ def test_push_subscribe_and_notify(client, monkeypatch):
     assert send_payload["body"].startswith("미리보기 내용 둘째 줄 ")
     assert send_payload["body"].endswith("…")
     assert len(send_payload["body"]) <= 81
-    assert reply_payload["title"] == "🤖 아인 답장"
+    assert reply_payload["title"] == "🤖 장아인 답장"
     assert reply_payload["body"] == "답장 미리보기예요"
     for call in calls:
         assert call["subscription_info"]["endpoint"] == subscription["endpoint"]

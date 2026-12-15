@@ -848,7 +848,7 @@ async def send_message(
     if auth.get("email"):
         push_title = "🏢 AI 비서실 · 형"
     elif body.source == "pickle":
-        push_title = "🏢 AI 비서실 · 아인"
+        push_title = "🏢 AI 비서실 · 장아인"
     else:
         push_title = "🏢 AI 비서실 · 새 글"
     background_tasks.add_task(
@@ -924,11 +924,11 @@ async def reply_item(
             items.append(next_item)
         _save_items(items)
 
-    # pickle 몫 항목의 답장은 짠지 형, 그 외 답장은 아인으로 구분한다.
+    # pickle 몫 항목의 답장은 짠지 형, 그 외 답장은 장아인으로 구분한다.
     push_title = (
         "🥒 짠지 형 답장"
         if item.get("source") == "pickle"
-        else "🤖 아인 답장"
+        else "🤖 장아인 답장"
     )
     background_tasks.add_task(
         _send_push_notifications,

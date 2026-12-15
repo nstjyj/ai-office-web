@@ -577,7 +577,7 @@
   <div id="loginGate">
     <div class="login-card">
       <h1>🏢 AI 비서실</h1>
-      <p>허용된 Google 계정으로 로그인하면<br>메타 뮤즈 · 피클 AI 통합 비서실에 입장합니다.</p>
+      <p>허용된 Google 계정으로 로그인하면<br>장아인 · 피클 AI 통합 비서실에 입장합니다.</p>
       <div id="g_id_signin_btn"></div>
       <div class="login-error" id="loginError"></div>
     </div>
@@ -603,7 +603,7 @@
     <div id="panel-directive" class="tab-panel active">
       <div class="directive-wrap">
         <div class="target-row">
-          <button class="target-pill active-muse" id="targetMuseBtn" onclick="setTarget('web')">🟣 메타 뮤즈</button>
+          <button class="target-pill active-muse" id="targetMuseBtn" onclick="setTarget('web')">🟣 장아인</button>
           <button class="target-pill" id="targetPickleBtn" onclick="setTarget('pickle')">🟢 피클 AI</button>
         </div>
         <div class="file-chips" id="directiveFileChips"></div>
@@ -974,7 +974,7 @@
           if (isDone && !item.acked) toAck.push(item.id);
           const card = document.createElement("div");
           card.className = "directive-card";
-          const who = item.source === "pickle" ? "🟢 피클 AI" : "🟣 메타 뮤즈";
+          const who = item.source === "pickle" ? "🟢 피클 AI" : "🟣 장아인";
           const stateText = isDone
             ? (item.acked ? "확인됨" : "새 답변")
             : `⏳ ${escapeHtml(item.progress || "대기 중")}`;
@@ -1033,10 +1033,10 @@
       const guide = document.getElementById("modeGuide");
       const input = document.getElementById("roomInput");
       if (isMeeting) {
-        guide.innerText = `🤝 자동 회의 모드 (${turns}턴): 뮤즈 ↔ 피클이 번갈아 ${turns}턴 동안 논의합니다.`;
+        guide.innerText = `🤝 자동 회의 모드 (${turns}턴): 장아인 ↔ 피클이 번갈아 ${turns}턴 동안 논의합니다.`;
         input.placeholder = `자동 회의(${turns}턴) 주제를 입력하세요...`;
       } else {
-        guide.innerText = "💬 1회 질문 모드: 메타 뮤즈에게 1회 답변을 요청합니다.";
+        guide.innerText = "💬 1회 질문 모드: 장아인에게 1회 답변을 요청합니다.";
         input.placeholder = "1회 질문을 입력하세요...";
       }
     }
@@ -1112,7 +1112,7 @@
             area.appendChild(userRow);
           } else {
             // 2턴 이후 중계문은 가운데 한 줄 배지로 접기
-            const targetLabel = item.source === "pickle" ? "피클AI" : "메타 뮤즈";
+            const targetLabel = item.source === "pickle" ? "피클AI" : "장아인";
             const relay = document.createElement("div");
             relay.className = "relay-badge";
             relay.dataset.id = item.id;
@@ -1124,7 +1124,7 @@
             const isPickle = item.source === "pickle";
             const cls = isPickle ? "pickle" : "muse";
             const avatarChar = isPickle ? "P" : "M";
-            const nameText = isPickle ? "피클 AI" : "메타 뮤즈";
+            const nameText = isPickle ? "피클 AI" : "장아인";
             const aiRow = document.createElement("div");
             aiRow.className = "msg-row ai";
             aiRow.dataset.id = item.id;
@@ -1143,7 +1143,7 @@
             const isPickle = item.source === "pickle";
             const cls = isPickle ? "pickle" : "muse";
             const avatarChar = isPickle ? "P" : "M";
-            const nameText = isPickle ? "피클 AI" : "메타 뮤즈";
+            const nameText = isPickle ? "피클 AI" : "장아인";
 
             const aiRow = document.createElement("div");
             aiRow.className = "msg-row ai";
