@@ -572,6 +572,23 @@
     .bubble.user .msg-link {
       color: #bae6fd;
     }
+    .share-row {
+      display: flex;
+      gap: 6px;
+      margin-top: 5px;
+    }
+    .msg-row.user .share-row { justify-content: flex-end; }
+    .share-btn {
+      padding: 3px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+      color: var(--text-sub);
+    }
+    .share-btn:active { background: rgba(0,0,0,0.08); }
   </style>
 </head>
 <body>
@@ -626,6 +643,7 @@
       <div class="room-toolbar">
         <span id="roomStatusText">연결됨</span>
         <div class="room-actions">
+          <button class="mini-btn" onclick="shareWholeFeed(this)">🔗 전체 공유</button>
           <button class="mini-btn" onclick="clearRoomView()">정리</button>
           <button class="mini-btn" onclick="restoreRoomView()">되돌리기</button>
         </div>
@@ -666,6 +684,7 @@
     let hiddenIds = new Set();
     let directiveTimer = null;
     let roomTimer = null;
+    let lastFeedItems = [];
 
     function getToken() {
       return localStorage.getItem("ai_office_token");
@@ -964,6 +983,91 @@
       }
     }
 
+
+    /* 공유: 기기 공유창 우선, 안 되면 클립보드 복사 */
+    function flashBtn(btn, text) {
+      if (!btn) return;
+      const orig = btn.innerText;
+      btn.innerText = text;
+      setTimeout(() => { btn.innerText = orig; }, 1600);
+    }
+
+    async function copyText(text, btn) {
+      try {
+        await navigator.clipboard.writeText(text);
+      } catch (e) {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        ta.remove();
+      }
+      flashBtn(btn, "복사됨 ✓");
+    }
+
+    async function shareText(title, text, btn) {
+      if (navigator.share) {
+        try {
+          await navigator.share({ title, text });
+          flashBtn(btn, "공유됨 ✓");
+          return;
+        } catch (e) {
+          if (e && e.name === "AbortError") return; // 사용자가 닫음
+        }
+      }
+      await copyText(text, btn);
+    }
+
+    function makeShareRow(name, text) {
+      const row = document.createElement("div");
+      row.className = "share-row";
+      const shareBtn = document.createElement("button");
+      shareBtn.className = "share-btn";
+      shareBtn.innerText = "🔗 공유";
+      shareBtn.onclick = () => shareText(`AI 비서실 · ${name}`, `${name}\n${text}`, shareBtn);
+      const copyBtn = document.createElement("button");
+      copyBtn.className = "share-btn";
+      copyBtn.innerText = "📋 복사";
+      copyBtn.onclick = () => copyText(`${name}\n${text}`, copyBtn);
+      row.appendChild(shareBtn);
+      row.appendChild(copyBtn);
+      return row;
+    }
+
+    function authorNameOf(item) {
+      const raw = String(item.message || "");
+      const author = item.author
+        || (/^\[(?:장짠지|피클(?:\s*AI)?)\]/.test(raw) ? "pickle"
+          : /^\[(?:아인슈타인|아인이|메타\s*뮤즈)\]/.test(raw) ? "muse" : "user");
+      return { user: "윤제형", muse: "장아인", pickle: "짠지 형", system: "자동 회의" }[author] || "윤제형";
+    }
+
+    function cleanMessageText(item) {
+      const isMeeting = Boolean(item.meeting_id && item.max_turns >= 2);
+      return (isMeeting ? stripTurn1Prefix(String(item.message || "")) : String(item.message || ""))
+        .replace(/^\[(?:장짠지|피클(?:\s*AI)?|아인슈타인|아인이|메타\s*뮤즈)\]\s*/, "");
+    }
+
+    async function shareWholeFeed(btn) {
+      const parts = [];
+      lastFeedItems.forEach(item => {
+        if (item.meeting_id && item.max_turns >= 2 && item.turn_index > 1) {
+          // 회의 중계문은 빼고 답장만 넣는다
+        } else {
+          parts.push(`${authorNameOf(item)}\n${cleanMessageText(item)}`);
+        }
+        if (item.status === "done" && item.reply) {
+          const isPickle = (item.reply_author || (item.source === "pickle" ? "pickle" : "muse")) === "pickle";
+          parts.push(`${isPickle ? "짠지 형" : "장아인"}\n${item.reply}`);
+        }
+      });
+      if (!parts.length) { flashBtn(btn, "글 없음"); return; }
+      await shareText("AI 비서실 전체 대화", parts.join("\n\n"), btn);
+    }
+
     async function pollDirectives() {
       try {
         const data = await apiFetch("/api/agent-chat/feed");
@@ -992,6 +1096,11 @@
             <div class="directive-q">Q. ${escapeHtml(item.message)}</div>
             ${answerHtml}
           `;
+          const shareName = item.source === "pickle" ? "짠지 형" : "장아인";
+          const shareBody = isDone && item.reply
+            ? `Q. ${item.message}\n\n${shareName}\n${item.reply}`
+            : `Q. ${item.message}`;
+          card.appendChild(makeShareRow("AI 비서실", shareBody));
           listEl.appendChild(card);
         });
 
@@ -1089,6 +1198,7 @@
       try {
         const data = await apiFetch("/api/agent-chat/feed");
         const items = (data.items || []).filter(i => !hiddenIds.has(i.id));
+        lastFeedItems = items;
         const area = document.getElementById("feedArea");
         area.innerHTML = "";
 
@@ -1137,6 +1247,7 @@
                 <div class="bubble ${authorMeta.cls}">${formatMessageHtml(cleanText)}</div>
               `;
             }
+            row.appendChild(makeShareRow(authorMeta.name, cleanText));
             area.appendChild(row);
           } else {
             // 2턴 이후 중계문은 가운데 한 줄 배지로 접기
@@ -1184,6 +1295,7 @@
               </div>
               <div class="bubble ${cls}">${formatMessageHtml(item.reply)}</div>
             `;
+            aiRow.appendChild(makeShareRow(nameText, item.reply));
             area.appendChild(aiRow);
           }
         });
