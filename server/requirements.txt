@@ -3,3 +3,4 @@ uvicorn[standard]>=0.30,<1.0
 google-auth[requests]>=2.35,<3.0
 python-multipart>=0.0.9,<1.0
 pywebpush>=2.0,<3.0
+cryptography>=42,<52

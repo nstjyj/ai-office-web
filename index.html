@@ -780,11 +780,23 @@
       if (!keyData.enabled || !keyData.public_key) {
         throw new Error("서버 알림이 아직 준비되지 않았어요.");
       }
+      const serverKey = urlBase64ToUint8Array(keyData.public_key);
       let subscription = await registration.pushManager.getSubscription();
+      if (subscription) {
+        // 서버 키가 바뀌었으면(재배포 등) 기존 구독은 무효라 버리고 재구독한다.
+        const currentKey = subscription.options && subscription.options.applicationServerKey;
+        const currentBytes = currentKey ? new Uint8Array(currentKey) : null;
+        const sameKey = currentBytes && currentBytes.length === serverKey.length &&
+          currentBytes.every((byte, i) => byte === serverKey[i]);
+        if (!sameKey) {
+          await subscription.unsubscribe();
+          subscription = null;
+        }
+      }
       if (!subscription) {
         subscription = await registration.pushManager.subscribe({
           userVisibleOnly: true,
-          applicationServerKey: urlBase64ToUint8Array(keyData.public_key)
+          applicationServerKey: serverKey
         });
       }
       await apiFetch("/api/push/subscribe", {

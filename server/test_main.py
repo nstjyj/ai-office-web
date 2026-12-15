@@ -290,19 +290,36 @@ def test_rate_limit_returns_429_with_retry_after(client, monkeypatch):
     assert int(response.headers["retry-after"]) >= 1
 
 
-def test_push_disabled_without_vapid_keys(client, monkeypatch):
+def test_push_autogenerates_vapid_keys_without_env(client, monkeypatch):
     monkeypatch.delenv("VAPID_PUBLIC_KEY", raising=False)
     monkeypatch.delenv("VAPID_PRIVATE_KEY", raising=False)
+    main._vapid_cache.clear()
     response = client.get("/api/push/vapid-public-key")
     assert response.status_code == 200
-    assert response.json() == {"enabled": False, "public_key": None}
-    # 푸시가 꺼져 있어도 send/reply는 정상 동작해야 한다.
+    data = response.json()
+    assert data["enabled"] is True
+    assert data["public_key"]
+    # DATA_DIR에 저장되고, 다시 불러도 같은 키를 재사용한다.
+    assert main._vapid_keys_path().exists()
+    main._vapid_cache.clear()
+    again = client.get("/api/push/vapid-public-key")
+    assert again.json()["public_key"] == data["public_key"]
+    # 공개키가 저장된 개인키에서 유도한 값과 일치한다.
+    keys = main._vapid_keys()
+    assert main._derive_vapid_public_key(keys["private_key"]) == data["public_key"]
     sent = client.post(
         "/api/muse-chat/send",
         headers=API_HEADERS,
-        json={"message": "푸시 꺼짐 테스트", "source": "web"},
+        json={"message": "푸시 자동 키 테스트", "source": "web"},
     )
     assert sent.status_code == 200
+
+
+def test_push_env_vapid_keys_take_priority(client, monkeypatch):
+    monkeypatch.setenv("VAPID_PUBLIC_KEY", "env-public-key")
+    monkeypatch.setenv("VAPID_PRIVATE_KEY", "env-private-key")
+    response = client.get("/api/push/vapid-public-key")
+    assert response.json() == {"enabled": True, "public_key": "env-public-key"}
 
 
 def test_push_subscribe_and_notify(client, monkeypatch):

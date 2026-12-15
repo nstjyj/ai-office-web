@@ -9,7 +9,8 @@
 - ALLOWED_EMAILS: 로그인 허용 이메일(쉼표 구분)
 - SESSION_SECRET: 세션 토큰 HMAC 서명 키
 - VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY / VAPID_SUBJECT: 웹 푸시 알림용
-  (없으면 푸시만 비활성화되고 나머지 기능은 그대로 동작한다)
+  (환경변수가 없으면 서버가 키 쌍을 자동 생성해 DATA_DIR에 저장·재사용한다.
+  재배포로 DATA_DIR이 비면 새 키가 생기고, 프론트엔드가 재구독한다)
 """
 
 from __future__ import annotations
@@ -168,12 +169,93 @@ def _save_push_subscriptions(subscriptions: List[Dict[str, Any]]) -> None:
     _atomic_write_json(_push_subscriptions_path(), {"subscriptions": subscriptions})
 
 
+_vapid_cache: Dict[str, Any] = {}
+
+
+def _vapid_keys_path() -> Path:
+    return _data_dir() / "vapid_keys.json"
+
+
+def _derive_vapid_public_key(private_key_b64: str) -> Optional[str]:
+    """base64url 개인키에서 공개키(base64url, 65바이트 비압축점)를 유도한다."""
+    try:
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric import ec
+
+        raw = base64.urlsafe_b64decode(
+            private_key_b64 + "=" * (-len(private_key_b64) % 4)
+        )
+        if len(raw) != 32:
+            return None
+        key = ec.derive_private_key(int.from_bytes(raw, "big"), ec.SECP256R1())
+        public_raw = key.public_key().public_bytes(
+            serialization.Encoding.X962,
+            serialization.PublicFormat.UncompressedPoint,
+        )
+        return base64.urlsafe_b64encode(public_raw).decode("ascii").rstrip("=")
+    except Exception:
+        return None
+
+
+def _generate_vapid_keys() -> Optional[Dict[str, str]]:
+    try:
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric import ec
+
+        key = ec.generate_private_key(ec.SECP256R1())
+        private_raw = key.private_numbers().private_value.to_bytes(32, "big")
+        public_raw = key.public_key().public_bytes(
+            serialization.Encoding.X962,
+            serialization.PublicFormat.UncompressedPoint,
+        )
+        return {
+            "public_key": base64.urlsafe_b64encode(public_raw)
+            .decode("ascii")
+            .rstrip("="),
+            "private_key": base64.urlsafe_b64encode(private_raw)
+            .decode("ascii")
+            .rstrip("="),
+        }
+    except Exception:
+        return None
+
+
+def _vapid_keys() -> Dict[str, Optional[str]]:
+    """VAPID 키 쌍을 돌려준다. 환경변수 우선, 없으면 DATA_DIR 자동 생성·재사용."""
+    env_public = _env("VAPID_PUBLIC_KEY")
+    env_private = _env("VAPID_PRIVATE_KEY")
+    if env_public and env_private:
+        return {"public_key": env_public, "private_key": env_private}
+
+    cache_key = str(_data_dir())
+    with _storage_lock:
+        cached = _vapid_cache.get(cache_key)
+        if cached:
+            return cached
+        stored = _read_json(_vapid_keys_path(), {})
+        if isinstance(stored, dict):
+            private_key = str(stored.get("private_key") or "")
+            public_key = _derive_vapid_public_key(private_key)
+            if private_key and public_key:
+                keys = {"public_key": public_key, "private_key": private_key}
+                _vapid_cache[cache_key] = keys
+                return keys
+        generated = _generate_vapid_keys()
+        if not generated:
+            return {"public_key": None, "private_key": None}
+        try:
+            _atomic_write_json(_vapid_keys_path(), generated)
+        except OSError:
+            pass  # 저장 실패해도 이번 실행 동안은 메모리 캐시로 쓴다.
+        _vapid_cache[cache_key] = generated
+        return generated
+
+
 def _push_enabled() -> bool:
-    return bool(
-        webpush is not None
-        and _env("VAPID_PUBLIC_KEY")
-        and _env("VAPID_PRIVATE_KEY")
-    )
+    if webpush is None:
+        return False
+    keys = _vapid_keys()
+    return bool(keys.get("public_key") and keys.get("private_key"))
 
 
 def _send_push_notifications(
@@ -182,7 +264,7 @@ def _send_push_notifications(
     """구독자들에게 짧은 푸시를 보낸다. 본문에 글 내용은 넣지 않는다."""
     if not _push_enabled():
         return
-    private_key = _env("VAPID_PRIVATE_KEY")
+    private_key = _vapid_keys().get("private_key")
     subject = _env("VAPID_SUBJECT", "mailto:nstjyj@gmail.com")
     payload = json.dumps(
         {"title": title, "body": body, "url": "./"}, ensure_ascii=False
@@ -786,7 +868,7 @@ async def agent_chat_feed(
 
 @app.get("/api/push/vapid-public-key")
 async def push_vapid_public_key() -> Dict[str, Any]:
-    public_key = _env("VAPID_PUBLIC_KEY")
+    public_key = _vapid_keys().get("public_key")
     return {"enabled": _push_enabled(), "public_key": public_key or None}
 
 
