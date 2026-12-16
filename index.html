@@ -845,6 +845,7 @@
     <!-- Tab 1: 비서실 지시 (1회 질문) -->
     <div id="panel-directive" class="tab-panel active">
       <div class="directive-wrap">
+        <div style="font-size:12px;font-weight:800;color:var(--text-sub);margin-bottom:6px">1회 질문 — 누구한테 물어볼까?</div>
         <div class="target-row">
           <button class="target-pill active-muse" id="targetMuseBtn" onclick="setTarget('web')">🟣 장아인</button>
           <button class="target-pill" id="targetPickleBtn" onclick="setTarget('pickle')">🟢 피클 AI</button>
@@ -1226,6 +1227,8 @@
       mBtn.className = target === "web" ? "target-pill active-muse" : "target-pill";
       pBtn.className = target === "pickle" ? "target-pill active-pickle" : "target-pill";
       if (aBtn) aBtn.className = target === "agent3" ? "target-pill active-agent3" : "target-pill";
+      const inp = document.getElementById("directiveInput");
+      if (inp) inp.placeholder = { web: "장아인한테 1회 질문...", pickle: "짠지 형한테 1회 질문...", agent3: "버드한테 1회 질문..." }[target];
     }
 
     /* 버드 초대: 로그인 세션으로 일회용 링크 발급 -> 안내문 복사 (실패하면 수동 복사 영역 표시) */
