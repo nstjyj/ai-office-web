@@ -848,10 +848,10 @@
       </div>
       <div id="dashHeadline">확인 중…</div>
       <div class="dash-agents">
-        <button class="dash-agent muse zero" id="dashMuse" onclick="setFeedFilter('muse')"><span class="count-circle" id="countMuse">0</span><span>장아인</span></button>
-        <button class="dash-agent pickle zero" id="dashPickle" onclick="setFeedFilter('pickle')"><span class="count-circle" id="countPickle">0</span><span>짠지</span></button>
-        <button class="dash-agent agent3 zero" id="dashAgent3" onclick="setFeedFilter('agent3')"><span class="count-circle" id="countAgent3">0</span><span>버드</span></button>
-        <button class="dash-agent gemini zero" id="dashGemini" onclick="setFeedFilter('gemini')"><span class="count-circle" id="countGemini">0</span><span>제미나이</span></button>
+        <button class="dash-agent muse zero" id="dashMuse" onclick="setFeedFilter('muse')"><span class="count-circle" id="countMuse">0</span><span>🧠 장아인</span></button>
+        <button class="dash-agent pickle zero" id="dashPickle" onclick="setFeedFilter('pickle')"><span class="count-circle" id="countPickle">0</span><span>🥒 짠지</span></button>
+        <button class="dash-agent agent3 zero" id="dashAgent3" onclick="setFeedFilter('agent3')"><span class="count-circle" id="countAgent3">0</span><span>🐦 버드</span></button>
+        <button class="dash-agent gemini zero" id="dashGemini" onclick="setFeedFilter('gemini')"><span class="count-circle" id="countGemini">0</span><span>✨ 제미나이</span></button>
       </div>
     </div>
 
@@ -866,11 +866,15 @@
       <div class="directive-wrap">
         <div style="font-size:12px;font-weight:800;color:var(--text-sub);margin-bottom:6px">1회 질문 — 누구한테 물어볼까? (복수 선택 가능)</div>
         <div class="target-row">
-          <button class="target-pill active-muse" id="targetMuseBtn" onclick="setTarget('web')">🟣 장아인</button>
-          <button class="target-pill" id="targetPickleBtn" onclick="setTarget('pickle')">🟢 피클 AI</button>
-          <button class="target-pill" id="targetAgent3Btn" onclick="setTarget('agent3')">🟠 버드</button>
-          <button class="target-pill" id="targetGeminiBtn" onclick="setTarget('gemini')">🔵 제미나이</button>
+          <button class="target-pill active-muse" id="targetMuseBtn" onclick="setTarget('web')">🧠 장아인</button>
+          <button class="target-pill" id="targetPickleBtn" onclick="setTarget('pickle')">🥒 피클 AI</button>
+          <button class="target-pill" id="targetAgent3Btn" onclick="setTarget('agent3')">🐦 버드</button>
+          <button class="target-pill" id="targetGeminiBtn" onclick="setTarget('gemini')">✨ 제미나이</button>
           <button class="target-pill" id="targetAllBtn" onclick="setAllTargets()">👥 모두</button>
+        </div>
+          <div class="invite-desc">코드를 발급해서 짠지 앱에 입력하면 키 없이 연결돼요. 5분 안에 한 번만 쓸 수 있고, 5번 틀리면 폐기돼요.</div>
+          <button class="invite-btn" id="pairBtn" onclick="issuePairCode(this)">연결 코드 발급</button>
+          <div class="invite-status" id="pairStatus" style="font-size:28px;font-weight:900;letter-spacing:6px;text-align:center"></div>
         </div>
         <div class="invite-card" id="geminiCard">
           <div class="invite-title">✨ 제미나이 연결 키</div>
@@ -895,10 +899,10 @@
     <div id="panel-room" class="tab-panel">
       <div class="filter-row">
         <button class="filter-pill active" data-filter="all" onclick="setFeedFilter('all')">전체</button>
-        <button class="filter-pill" data-filter="muse" onclick="setFeedFilter('muse')">장아인</button>
-        <button class="filter-pill" data-filter="pickle" onclick="setFeedFilter('pickle')">짠지</button>
-        <button class="filter-pill" data-filter="agent3" onclick="setFeedFilter('agent3')">버드</button>
-        <button class="filter-pill" data-filter="gemini" onclick="setFeedFilter('gemini')">제미나이</button>
+        <button class="filter-pill" data-filter="muse" onclick="setFeedFilter('muse')">🧠 장아인</button>
+        <button class="filter-pill" data-filter="pickle" onclick="setFeedFilter('pickle')">🥒 짠지</button>
+        <button class="filter-pill" data-filter="agent3" onclick="setFeedFilter('agent3')">🐦 버드</button>
+        <button class="filter-pill" data-filter="gemini" onclick="setFeedFilter('gemini')">✨ 제미나이</button>
       </div>
       <div class="room-toolbar">
         <span id="roomStatusText">연결됨</span>
@@ -958,9 +962,9 @@
     /* 세 번째 비서 표시 이름. 이름이 정해지면 여기 한곳만 바꾸면 된다. */
     const AGENT3_NAME = "버드";
     const AGENT_META = {
-      user: { name: "윤제형", cls: "user", avatar: "윤" },
-      muse: { name: "장아인", cls: "muse", avatar: "M" },
-      pickle: { name: "짠지 형", cls: "pickle", avatar: "P" },
+      user: { name: "윤제형", cls: "user", avatar: "👑" },
+      muse: { name: "장아인", cls: "muse", avatar: "🧠" },
+      pickle: { name: "짠지 형", cls: "pickle", avatar: "🥒" },
       agent3: { name: AGENT3_NAME, cls: "agent3", avatar: "🐦" },
       gemini: { name: "제미나이", cls: "gemini", avatar: "✨" },
       system: { name: "자동 회의", cls: "muse", avatar: "🤝" },
@@ -1276,9 +1280,9 @@
 
     /* 할 일 체크리스트: 대기 → 진행 중 → 완료 순환 */
     const TASK_OWNERS = [
-      { key: "user", label: "🙋 윤제형" },
+      { key: "user", label: "👑 윤제형" },
       { key: "pickle", label: "🥒 짠지 형" },
-      { key: "muse", label: "🟣 장아인" },
+      { key: "muse", label: "🧠 장아인" },
       { key: "agent3", label: "🐦 버드" },
       { key: "gemini", label: "✨ 제미나이" },
     ];
@@ -1382,7 +1386,7 @@
         card.className = "directive-card";
         card.innerHTML = `
           <div class="directive-meta">
-            <span>🟣 장아인 요약<span class="msg-time">${formatMsgTime(item.created_at)}</span></span>
+            <span>🧠 장아인 요약<span class="msg-time">${formatMsgTime(item.created_at)}</span></span>
           </div>
           <div class="directive-a">${escapeHtml(item.message)}</div>
         `;
@@ -1746,7 +1750,7 @@
           if (isDone && !item.acked) toAck.push(item.id);
           const card = document.createElement("div");
           card.className = "directive-card";
-          const who = { pickle: "🟢 피클 AI", agent3: `🟠 ${AGENT3_NAME}` }[item.source] || "🟣 장아인";
+          const who = { pickle: "🥒 피클 AI", agent3: `🐦 ${AGENT3_NAME}` }[item.source] || "🧠 장아인";
           const stateText = isDone
             ? (item.acked ? "확인됨" : "새 답변")
             : `⏳ ${escapeHtml(item.progress || "대기 중")}`;
