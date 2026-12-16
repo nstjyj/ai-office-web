@@ -1858,33 +1858,35 @@
         listEl.innerHTML = "";
         const toAck = [];
 
+        const whoOf = src => ({ pickle: "🟢 피클 AI", agent3: `🟠 ${AGENT3_NAME}`, gemini: "🔵 제미나이", openrouter: "⚫ 오픈라우터", groq: "🔴 그록" }[src] || "🟣 장아인");
+        const groups = [];
+        const seen = new Map();
         items.forEach(item => {
-          const isDone = item.status === "done";
-          if (isDone && !item.acked) toAck.push(item.id);
+          if (item.status === "done" && !item.acked) toAck.push(item.id);
+          const key = item.message + "|" + String(item.created_at).slice(0, 16);
+          if (seen.has(key)) seen.get(key).push(item);
+          else { const g = [item]; seen.set(key, g); groups.push(g); }
+        });
+        groups.forEach(group => {
+          const first = group[0];
           const card = document.createElement("div");
           card.className = "directive-card";
-          const who = { pickle: "🟢 피클 AI", agent3: `🟠 ${AGENT3_NAME}`, gemini: "🔵 제미나이", openrouter: "⚫ 오픈라우터", groq: "🔴 그록" }[item.source] || "🟣 장아인";
-          const stateText = isDone
-            ? (item.acked ? "확인됨" : "새 답변")
-            : `⏳ ${escapeHtml(item.progress || "대기 중")}`;
-          const answerHtml = isDone
-            ? (item.reply
-              ? `<div class="directive-a">${escapeHtml(item.reply)}</div>`
-              : `<div class="directive-a">📣 공지 글</div>`)
-            : `<div class="directive-a">⏳ ${escapeHtml(item.progress || "대기 중")}…</div>`;
+          const who = group.map(i => whoOf(i.source)).join(" · ");
+          const answers = group.map(item => {
+            const label = group.length > 1 ? `<div style="font-weight:800;margin-bottom:4px">${whoOf(item.source)}</div>` : "";
+            const body = item.status === "done"
+              ? (item.reply ? escapeHtml(item.reply) : "📣 공지 글")
+              : `⏳ ${escapeHtml(item.progress || "대기 중")}…`;
+            return `<div class="directive-a">${label}${body}</div>`;
+          }).join("");
           card.innerHTML = `
             <div class="directive-meta">
-              <span>${who}<span class="msg-time">${formatMsgTime(item.replied_at || item.created_at)}</span></span>
-              <span>${stateText}</span>
+              <span>${who}<span class="msg-time">${formatMsgTime(first.created_at)}</span></span>
             </div>
-            <div class="directive-q">Q. ${escapeHtml(item.message)}</div>
-            ${answerHtml}
+            <div class="directive-q">Q. ${escapeHtml(first.message)}</div>
+            ${answers}
           `;
-          const shareName = metaOfReply(item).name;
-          const shareBody = isDone && item.reply
-            ? `Q. ${item.message}\n\n${shareName}\n${item.reply}`
-            : `Q. ${item.message}`;
-          card.appendChild(makeShareRow("AI 비서실", shareBody, item.source));
+          card.appendChild(makeShareRow("AI 비서실", `Q. ${first.message}`, first.source));
           listEl.appendChild(card);
         });
 
