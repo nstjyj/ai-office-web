@@ -49,6 +49,7 @@ def test_health(client):
         "keys": "shared",
         "rooms": 1,
         "agent3_invite": True,
+        "gemini_slot": True,
     }
 
 
@@ -1069,3 +1070,29 @@ def test_tasks_checklist_flow(client):
 
     listed = client.get("/api/tasks", headers=session_headers()).json()["tasks"]
     assert any(t["id"] == task["id"] and t["status"] == "done" for t in listed)
+
+
+def test_gemini_slot_key_flow(client, monkeypatch):
+    monkeypatch.setenv("ALLOWED_EMAILS", "owner@example.com")
+    token = main.create_session_token("owner@example.com", "윤제형")
+    headers = {"Authorization": f"Bearer {token}"}
+    issued = client.post("/api/gemini/key", headers=headers)
+    assert issued.status_code == 200
+    key = issued.json()["api_key"]
+    # 윤제형이 제미나이 몫 질문 등록
+    sent = client.post("/api/muse-chat/send", headers=headers,
+                       json={"message": "제미나이 테스트", "source": "gemini"})
+    assert sent.status_code == 200
+    item_id = sent.json()["item"]["id"]
+    gh = {"X-API-Key": key}
+    pending = client.get("/api/muse-chat/pending", params={"source": "gemini"}, headers=gh)
+    assert pending.status_code == 200
+    assert any(i["id"] == item_id for i in pending.json()["items"])
+    # 남의 몫은 못 봄/못 답함
+    other = client.get("/api/muse-chat/pending", params={"source": "web"}, headers=gh)
+    assert other.status_code in (200, 403)
+    if other.status_code == 200:
+        assert all(i["source"] == "gemini" for i in other.json()["items"])
+    reply = client.post("/api/muse-chat/reply", headers=gh,
+                        json={"id": item_id, "reply": "제미나이 합류 완료"})
+    assert reply.status_code == 200

@@ -29,6 +29,8 @@
       --muse-accent: #7C3AED;
       --agent3-bg: #FEF3C7;
       --agent3-accent: #D97706;
+      --gemini-bg: #DBEAFE;
+      --gemini-accent: #2563EB;
       --primary: #2563EB;
     }
 
@@ -182,6 +184,7 @@
     .dash-agent.muse .count-circle { background: var(--muse-accent); }
     .dash-agent.pickle .count-circle { background: var(--pickle-accent); }
     .dash-agent.agent3 .count-circle { background: var(--agent3-accent); }
+    .dash-agent.gemini .count-circle { background: var(--gemini-accent); }
     .dash-agent.zero .count-circle { opacity: 0.45; }
     .dash-agent.active { outline: 2px solid #F59E0B; outline-offset: 1px; }
     #dashBar.collapsed #dashHeadline,
@@ -609,6 +612,7 @@
     .avatar.pickle { background: var(--pickle-accent); }
     .avatar.muse { background: var(--muse-accent); }
     .avatar.agent3 { background: var(--agent3-accent); }
+    .avatar.gemini { background: var(--gemini-accent); }
 
     .sender-name {
       font-size: 12px;
@@ -672,6 +676,7 @@
       border-bottom-left-radius: 4px;
     }
 
+    .bubble.gemini { background: var(--gemini-bg); }
     .bubble.agent3 {
       background: var(--agent3-bg);
       color: var(--text);
@@ -819,7 +824,7 @@
   <div id="loginGate">
     <div class="login-card">
       <h1>🏢 AI 비서실</h1>
-      <p>허용된 Google 계정으로 로그인하면<br>장아인 · 피클 AI · 버드 통합 비서실에 입장합니다.</p>
+      <p>허용된 Google 계정으로 로그인하면<br>장아인 · 피클 AI · 버드 · 제미나이 통합 비서실에 입장합니다.</p>
       <div id="g_id_signin_btn"></div>
       <div class="login-error" id="loginError"></div>
     </div>
@@ -846,6 +851,7 @@
         <button class="dash-agent muse zero" id="dashMuse" onclick="setFeedFilter('muse')"><span class="count-circle" id="countMuse">0</span><span>장아인</span></button>
         <button class="dash-agent pickle zero" id="dashPickle" onclick="setFeedFilter('pickle')"><span class="count-circle" id="countPickle">0</span><span>짠지</span></button>
         <button class="dash-agent agent3 zero" id="dashAgent3" onclick="setFeedFilter('agent3')"><span class="count-circle" id="countAgent3">0</span><span>버드</span></button>
+        <button class="dash-agent gemini zero" id="dashGemini" onclick="setFeedFilter('gemini')"><span class="count-circle" id="countGemini">0</span><span>제미나이</span></button>
       </div>
     </div>
 
@@ -863,6 +869,7 @@
           <button class="target-pill active-muse" id="targetMuseBtn" onclick="setTarget('web')">🟣 장아인</button>
           <button class="target-pill" id="targetPickleBtn" onclick="setTarget('pickle')">🟢 피클 AI</button>
           <button class="target-pill" id="targetAgent3Btn" onclick="setTarget('agent3')">🟠 버드</button>
+          <button class="target-pill" id="targetGeminiBtn" onclick="setTarget('gemini')">🔵 제미나이</button>
           <button class="target-pill" id="targetAllBtn" onclick="setAllTargets()">👥 모두</button>
         </div>
         <div class="invite-card" id="inviteCard">
@@ -878,6 +885,13 @@
           <div class="invite-desc">코드를 발급해서 짠지 앱에 입력하면 키 없이 연결돼요. 5분 안에 한 번만 쓸 수 있고, 5번 틀리면 폐기돼요.</div>
           <button class="invite-btn" id="pairBtn" onclick="issuePairCode(this)">연결 코드 발급</button>
           <div class="invite-status" id="pairStatus" style="font-size:28px;font-weight:900;letter-spacing:6px;text-align:center"></div>
+        </div>
+        <div class="invite-card" id="geminiCard">
+          <div class="invite-title">✨ 제미나이 연결 키</div>
+          <div class="invite-desc">키를 발급해서 GitHub Secrets의 RELAY_GEMINI_KEY에 넣으면 제미나이가 자동으로 답해요. 재발급하면 이전 키는 바로 무효가 돼요.</div>
+          <button class="invite-btn" id="geminiKeyBtn" onclick="issueGeminiKey(this)">제미나이 키 발급하고 복사</button>
+          <div class="invite-status" id="geminiKeyStatus"></div>
+          <textarea class="invite-text" id="geminiKeyText" readonly style="display:none" onclick="this.select()"></textarea>
         </div>
         <div class="file-chips" id="directiveFileChips"></div>
         <div class="upload-status" id="directiveUploadStatus"></div>
@@ -898,6 +912,7 @@
         <button class="filter-pill" data-filter="muse" onclick="setFeedFilter('muse')">장아인</button>
         <button class="filter-pill" data-filter="pickle" onclick="setFeedFilter('pickle')">짠지</button>
         <button class="filter-pill" data-filter="agent3" onclick="setFeedFilter('agent3')">버드</button>
+        <button class="filter-pill" data-filter="gemini" onclick="setFeedFilter('gemini')">제미나이</button>
       </div>
       <div class="room-toolbar">
         <span id="roomStatusText">연결됨</span>
@@ -961,11 +976,12 @@
       muse: { name: "장아인", cls: "muse", avatar: "M" },
       pickle: { name: "짠지 형", cls: "pickle", avatar: "P" },
       agent3: { name: AGENT3_NAME, cls: "agent3", avatar: "🐦" },
+      gemini: { name: "제미나이", cls: "gemini", avatar: "✨" },
       system: { name: "자동 회의", cls: "muse", avatar: "🤝" },
     };
     /* source(누구 몫인지) -> 담당 비서 */
     function agentOfSource(source) {
-      return { pickle: "pickle", agent3: "agent3" }[source] || "muse";
+      return { pickle: "pickle", agent3: "agent3", gemini: "gemini" }[source] || "muse";
     }
     function metaOfSource(source) { return AGENT_META[agentOfSource(source)]; }
     function metaOfReply(item) {
@@ -995,21 +1011,21 @@
     }
 
     function agentKeyOfItem(item) {
-      return { pickle: "pickle", agent3: "agent3" }[item.source] || "muse";
+      return { pickle: "pickle", agent3: "agent3", gemini: "gemini" }[item.source] || "muse";
     }
 
     function updateDashboard(items) {
-      const counts = { muse: 0, pickle: 0, agent3: 0 };
+      const counts = { muse: 0, pickle: 0, agent3: 0, gemini: 0 };
       (items || []).forEach(i => {
         if (i.status === "pending") counts[agentKeyOfItem(i)] += 1;
       });
-      const total = counts.muse + counts.pickle + counts.agent3;
+      const total = counts.muse + counts.pickle + counts.agent3 + counts.gemini;
       const agentsWaiting = Object.values(counts).filter(c => c > 0).length;
       document.getElementById("dashHeadline").innerText = total
         ? `${agentsWaiting}명이 답할 차례`
         : "모두 답 완료 🎉";
       document.getElementById("dashPending").innerText = total ? `대기 ${total}개` : "";
-      [["Muse", counts.muse], ["Pickle", counts.pickle], ["Agent3", counts.agent3]].forEach(([name, c]) => {
+      [["Muse", counts.muse], ["Pickle", counts.pickle], ["Agent3", counts.agent3], ["Gemini", counts.gemini]].forEach(([name, c]) => {
         document.getElementById(`count${name}`).innerText = c;
         document.getElementById(`dash${name}`).classList.toggle("zero", c === 0);
       });
@@ -1027,7 +1043,7 @@
       feedFilter = (feedFilter === filter && filter !== "all") ? "all" : filter;
       document.querySelectorAll(".filter-pill").forEach(p =>
         p.classList.toggle("active", p.dataset.filter === feedFilter));
-      [["dashMuse", "muse"], ["dashPickle", "pickle"], ["dashAgent3", "agent3"]].forEach(([id, key]) =>
+      [["dashMuse", "muse"], ["dashPickle", "pickle"], ["dashAgent3", "agent3"], ["dashGemini", "gemini"]].forEach(([id, key]) =>
         document.getElementById(id).classList.toggle("active", feedFilter === key));
       const roomBtn = document.querySelectorAll(".tab-btn")[1];
       if (roomBtn && !document.getElementById("panel-room").classList.contains("active")) {
@@ -1278,6 +1294,7 @@
       { key: "pickle", label: "🥒 짠지 형" },
       { key: "muse", label: "🟣 장아인" },
       { key: "agent3", label: "🐦 버드" },
+      { key: "gemini", label: "✨ 제미나이" },
     ];
     let taskOwnerIdx = 0;
 
@@ -1389,16 +1406,18 @@
     }
 
     /* Tab 1: 비서실 지시 */
-    const ALL_TARGETS = ["web", "pickle", "agent3"];
+    const ALL_TARGETS = ["web", "pickle", "agent3", "gemini"];
 
     function renderTargets() {
       document.getElementById("targetMuseBtn").className = selectedTargets.has("web") ? "target-pill active-muse" : "target-pill";
       document.getElementById("targetPickleBtn").className = selectedTargets.has("pickle") ? "target-pill active-pickle" : "target-pill";
       const aBtn = document.getElementById("targetAgent3Btn");
       if (aBtn) aBtn.className = selectedTargets.has("agent3") ? "target-pill active-agent3" : "target-pill";
+      const gBtn = document.getElementById("targetGeminiBtn");
+      if (gBtn) gBtn.className = selectedTargets.has("gemini") ? "target-pill active-muse" : "target-pill";
       const allBtn = document.getElementById("targetAllBtn");
       if (allBtn) allBtn.className = selectedTargets.size === ALL_TARGETS.length ? "target-pill active-muse" : "target-pill";
-      const names = { web: "장아인", pickle: "짠지 형", agent3: "버드" };
+      const names = { web: "장아인", pickle: "짠지 형", agent3: "버드", gemini: "제미나이" };
       const picked = ALL_TARGETS.filter(t => selectedTargets.has(t)).map(t => names[t]);
       const inp = document.getElementById("directiveInput");
       if (inp) inp.placeholder = (picked.length === ALL_TARGETS.length ? "모두" : picked.join(" + ")) + "한테 1회 질문...";
@@ -1421,6 +1440,20 @@
         ? new Set(["web"])
         : new Set(ALL_TARGETS);
       renderTargets();
+    }
+
+    async function issueGeminiKey(btn) {
+      if (!confirm("제미나이 키를 새로 발급하면 이전 키는 바로 무효가 돼요. 계속할까요?")) return;
+      btn.disabled = true;
+      try {
+        const data = await apiFetch("/api/gemini/key", { method: "POST" });
+        const ta = document.getElementById("geminiKeyText");
+        ta.value = data.api_key; ta.style.display = "block";
+        try { await navigator.clipboard.writeText(data.api_key); } catch (e) {}
+        document.getElementById("geminiKeyStatus").innerText = "키 발급 완료. GitHub Secrets RELAY_GEMINI_KEY에 넣어줘. (복사됨)";
+      } catch (e) {
+        document.getElementById("geminiKeyStatus").innerText = "발급 실패: " + e.message;
+      } finally { btn.disabled = false; }
     }
 
     /* 버드 초대: 로그인 세션으로 일회용 링크 발급 -> 안내문 복사 (실패하면 수동 복사 영역 표시) */
