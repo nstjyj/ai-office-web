@@ -50,7 +50,7 @@ def test_health(client):
         "rooms": 1,
         "agent3_invite": True,
         "gemini_slot": True,
-        "openrouter_slot": True,
+        "gpt_slot": True,
         "groq_slot": True,
     }
 
@@ -180,14 +180,15 @@ def test_automatic_meeting_alternates_for_four_turns(client):
     )
     assert response.status_code == 200
     current = response.json()["item"]
-    assert current["source"] == "pickle"
+    assert current["source"] == "agent-room"
+    assert current["meeting_agents"] == ["agent-room", "pickle", "agent3", "groq"]
     assert current["turn_index"] == 1
     assert current["max_turns"] == 4
     assert current["message"] == "[자동 회의 1/4] 신제품 가격을 정하자"
     meeting_id = current["meeting_id"]
     assert meeting_id
 
-    expected_sources = ["agent-room", "pickle", "agent-room"]
+    expected_sources = ["pickle", "agent3", "groq"]
     for turn in range(1, 5):
         pending = client.get(
             "/api/muse-chat/pending",
@@ -219,10 +220,10 @@ def test_automatic_meeting_alternates_for_four_turns(client):
     assert len(feed) == 4
     assert [item["turn_index"] for item in feed] == [1, 2, 3, 4]
     assert [item["source"] for item in feed] == [
-        "pickle",
         "agent-room",
         "pickle",
-        "agent-room",
+        "agent3",
+        "groq",
     ]
     assert all(item["status"] == "done" for item in feed)
 

@@ -95,10 +95,10 @@ ALLOWED_EXTENSIONS = {
 RATE_LIMIT_PER_MINUTE = 120
 RATE_LIMIT_WINDOW_SECONDS = 60
 
-Source = Literal["web", "agent-room", "pickle", "agent3", "gemini", "openrouter", "groq", "summary"]
+Source = Literal["web", "agent-room", "pickle", "agent3", "gemini", "gpt", "groq", "summary"]
 # 글쓴이 구분: source(누구 몫인지)와 별개로, 누가 쓴 글인지 저장한다.
 # "user"는 로그인 세션으로 쓴 글에만 서버가 붙인다. API 키로는 user를 흉내 낼 수 없다.
-Author = Literal["user", "muse", "pickle", "agent3", "gemini", "openrouter", "groq", "system"]
+Author = Literal["user", "muse", "pickle", "agent3", "gemini", "gpt", "groq", "system"]
 
 # 세 번째 비서(네이버 버드)의 표시 이름. 프론트 AGENT3_NAME과 함께 관리한다.
 AGENT3_NAME = "버드"
@@ -455,26 +455,26 @@ def _gemini_room_for_key(x_api_key):
 
 
 
-def _load_openrouter_keys():
+def _load_gpt_keys():
     if _db_enabled():
-        data = _kv_get("openrouter_keys")
+        data = _kv_get("gpt_keys")
         return data if isinstance(data, dict) else {}
-    data = _read_json(_data_dir() / "openrouter_keys.json", {})
+    data = _read_json(_data_dir() / "gpt_keys.json", {})
     return data if isinstance(data, dict) else {}
 
 
-def _save_openrouter_keys(keys):
+def _save_gpt_keys(keys):
     if _db_enabled():
-        _kv_set("openrouter_keys", keys)
+        _kv_set("gpt_keys", keys)
     else:
-        _atomic_write_json(_data_dir() / "openrouter_keys.json", keys)
+        _atomic_write_json(_data_dir() / "gpt_keys.json", keys)
 
 
-def _openrouter_room_for_key(x_api_key):
+def _gpt_room_for_key(x_api_key):
     if not x_api_key:
         return None
     try:
-        stored = _load_openrouter_keys()
+        stored = _load_gpt_keys()
     except Exception:
         return None
     provided = _hash_api_key(x_api_key)
@@ -850,9 +850,9 @@ def _api_key_room_identity(x_api_key: Optional[str]):
     gemini_room = _gemini_room_for_key(x_api_key)
     if gemini_room:
         return (gemini_room, "gemini")
-    openrouter_room = _openrouter_room_for_key(x_api_key)
-    if openrouter_room:
-        return (openrouter_room, "openrouter")
+    gpt_room = _gpt_room_for_key(x_api_key)
+    if gpt_room:
+        return (gpt_room, "gpt")
     groq_room = _groq_room_for_key(x_api_key)
     if groq_room:
         return (groq_room, "groq")
@@ -869,10 +869,10 @@ AGENT_SOURCES: Dict[str, set] = {
     "pickle": {"pickle"},
     "agent3": {"agent3"},
     "gemini": {"gemini"},
-    "openrouter": {"openrouter"},
+    "gpt": {"gpt"},
     "groq": {"groq"},
 }
-AGENT_NAMES = {"muse": "장아인", "pickle": "짠지 형", "agent3": AGENT3_NAME, "gemini": "제미나이", "openrouter": "오픈라우터", "groq": "그록"}
+AGENT_NAMES = {"muse": "장아인", "pickle": "짠지 형", "agent3": AGENT3_NAME, "gemini": "제미나이", "gpt": "지피티", "groq": "그록"}
 
 
 def _check_agent_can_handle(auth: Dict[str, Any], item: Dict[str, Any]) -> None:
@@ -960,7 +960,7 @@ class PairRedeemRequest(BaseModel):
 
 class TaskCreateRequest(BaseModel):
     title: str = Field(min_length=1, max_length=200)
-    owner: Literal["user", "pickle", "muse", "agent3", "gemini", "openrouter", "groq"] = "user"
+    owner: Literal["user", "pickle", "muse", "agent3", "gemini", "gpt", "groq"] = "user"
     due_at: Optional[str] = Field(default=None, max_length=40)
 
 
@@ -974,7 +974,7 @@ class SendRequest(BaseModel):
     meeting_turns: int = Field(default=1, ge=1, le=10)
     # API 키로 보낼 때만 쓰는 글쓴이 선언 (muse/pickle/agent3). 로그인 세션이면 무시하고
     # 서버가 "user"로 고정한다. 공유 키라 muse/pickle 구분은 선언을 믿는 수준이다.
-    author: Optional[Literal["muse", "pickle", "agent3", "gemini", "openrouter", "groq"]] = None
+    author: Optional[Literal["muse", "pickle", "agent3", "gemini", "gpt", "groq"]] = None
 
 
 class ReplyRequest(BaseModel):
@@ -1045,7 +1045,7 @@ async def rate_limit_middleware(request: Request, call_next):
         client_ip = request.client.host if request.client else "unknown"
 
     # 인증/키 발급 경로는 더 엄격하게 (분당 10회)
-    strict_paths = ("/api/auth/", "/api/pair/", "/api/agent3/claim", "/api/gemini/key", "/api/openrouter/key", "/api/groq/key")
+    strict_paths = ("/api/auth/", "/api/pair/", "/api/agent3/claim", "/api/gemini/key", "/api/gpt/key", "/api/groq/key")
     limit = 10 if request.url.path.startswith(strict_paths) else RATE_LIMIT_PER_MINUTE
     bucket_key = client_ip + (":auth" if limit == 10 else "")
     now = time.monotonic()
@@ -1096,6 +1096,7 @@ def _make_item(
     max_turns: int,
     author: str = "user",
     room: str = MAIN_ROOM,
+    meeting_agents: Optional[List[str]] = None,
 ) -> Dict[str, Any]:
     item = {
         "id": _new_item_id(existing_ids),
@@ -1110,6 +1111,7 @@ def _make_item(
         "meeting_id": meeting_id,
         "turn_index": turn_index,
         "max_turns": max_turns,
+        "meeting_agents": meeting_agents,
         "created_at": _now_iso(),
         "replied_at": None,
     }
@@ -1123,6 +1125,23 @@ def _meeting_topic(message: str) -> str:
     return topic or message.strip()
 
 
+
+def _auto_meeting_agents(topic: str) -> List[str]:
+    """안건 키워드로 특화 비서를 자동 선택한다. 버드는 느려서 네이버 특화일 때만."""
+    t = topic.lower()
+    rules = [
+        (("네이버", "블로그", "카페", "후기", "지도", "플레이스"), ["agent3", "agent-room", "pickle"]),
+        (("가격", "최저가", "쇼핑", "구매", "할인", "쿠폰"), ["agent-room", "pickle", "agent3", "groq"]),
+        (("인쇄", "견적", "영업", "메일", "거래처", "납품"), ["agent-room", "pickle", "gemini"]),
+        (("보안", "서버", "코드", "앱", "개발", "버그", "배포"), ["agent-room", "pickle", "openrouter", "groq"]),
+        (("글", "문구", "홍보", "마케팅", "광고", "리뷰"), ["gemini", "agent-room", "pickle"]),
+    ]
+    for keywords, agents in rules:
+        if any(k in t for k in keywords):
+            return agents
+    return ["pickle", "agent-room", "gemini", "groq", "openrouter"]
+
+
 def _next_meeting_item(
     items: List[Dict[str, Any]], completed: Dict[str, Any]
 ) -> Optional[Dict[str, Any]]:
@@ -1133,8 +1152,8 @@ def _next_meeting_item(
         return None
 
     next_turn = turn_index + 1
-    # 1턴 피클, 2턴 뮤즈(agent-room), 이후 번갈아 진행한다.
-    next_source = "pickle" if next_turn % 2 == 1 else "agent-room"
+    agents = completed.get("meeting_agents") or ["pickle", "agent-room"]
+    next_source = agents[(next_turn - 1) % len(agents)]
     topic = _meeting_topic(str(completed.get("message") or ""))
     previous_reply = str(completed.get("reply") or "").strip()
     message = (
@@ -1165,6 +1184,7 @@ def _next_meeting_item(
         max_turns=max_turns,
         author="system",
         room=_item_room(completed),
+        meeting_agents=agents,
     )
 
 
@@ -1315,7 +1335,7 @@ async def health() -> Dict[str, Any]:
         "rooms": 1 + len(_family_rooms()),
         "agent3_invite": True,
         "gemini_slot": True,
-        "openrouter_slot": True,
+        "gpt_slot": True,
         "groq_slot": True,
     }
 
@@ -1567,25 +1587,25 @@ async def gemini_key(    authorization: Optional[str] = Header(default=None),) -
 
 
 
-@app.get("/api/openrouter/status")
-async def openrouter_status(    authorization: Optional[str] = Header(default=None),) -> Dict[str, Any]:
+@app.get("/api/gpt/status")
+async def gpt_status(    authorization: Optional[str] = Header(default=None),) -> Dict[str, Any]:
     session = _session_room_or_403(authorization)
     with _storage_lock:
-        entry = _load_openrouter_keys().get(session["room"]) or {}
-    return {"ok": True, "agent": "openrouter", "name": "오픈라우터", "room": session["room"],
+        entry = _load_gpt_keys().get(session["room"]) or {}
+    return {"ok": True, "agent": "gpt", "name": "지피티", "room": session["room"],
             "issued": bool(entry.get("key_hash")), "created_at": entry.get("created_at")}
 
 
-@app.post("/api/openrouter/key")
-async def openrouter_key(    authorization: Optional[str] = Header(default=None),) -> Dict[str, Any]:
-    """로그인한 방 주인이 오픈라우터 워커용 전용 키 발급. 재발급 시 이전 키 무효, 해시만 저장."""
+@app.post("/api/gpt/key")
+async def gpt_key(    authorization: Optional[str] = Header(default=None),) -> Dict[str, Any]:
+    """로그인한 방 주인이 지피티 워커용 전용 키 발급. 재발급 시 이전 키 무효, 해시만 저장."""
     session = _session_room_or_403(authorization)
     api_key = secrets.token_urlsafe(32)
     with _storage_lock:
-        keys = _load_openrouter_keys()
+        keys = _load_gpt_keys()
         keys[session["room"]] = {"key_hash": _hash_api_key(api_key), "created_at": _now_iso()}
-        _save_openrouter_keys(keys)
-    return {"ok": True, "agent": "openrouter", "name": "오픈라우터", "room": session["room"], "api_key": api_key}
+        _save_gpt_keys(keys)
+    return {"ok": True, "agent": "gpt", "name": "지피티", "room": session["room"], "api_key": api_key}
 
 
 
@@ -2040,13 +2060,16 @@ async def send_message(
 
         if body.source == "agent-room" and body.meeting_turns >= 2:
             meeting_id = uuid.uuid4().hex[:12]
+            agents = _auto_meeting_agents(message)
+            turns = max(body.meeting_turns, len(agents))
             item = _make_item(
                 existing_ids=existing_ids,
-                message=f"[자동 회의 1/{body.meeting_turns}] {message}",
-                source="pickle",
+                message=f"[자동 회의 1/{turns}] {message}",
+                source=agents[0],
                 meeting_id=meeting_id,
                 turn_index=1,
-                max_turns=body.meeting_turns,
+                max_turns=turns,
+                meeting_agents=agents,
                 author=author,
                 room=auth.get("room", MAIN_ROOM),
             )
@@ -2169,13 +2192,13 @@ async def reply_item(
         item["status"] = "done"
         item["progress"] = None
         item["reply"] = reply
-        if agent in {"muse", "pickle", "agent3", "gemini", "openrouter", "groq"}:
+        if agent in {"muse", "pickle", "agent3", "gemini", "gpt", "groq"}:
             item["reply_author"] = agent
         elif auth.get("type") == "session":
             item["reply_author"] = "user"
         else:
             item["reply_author"] = (
-                item.get("source") if item.get("source") in {"pickle", "agent3", "gemini", "openrouter", "groq"} else "muse"
+                item.get("source") if item.get("source") in {"pickle", "agent3", "gemini", "gpt", "groq"} else "muse"
             )
         item["replied_at"] = _now_iso()
 
@@ -2188,7 +2211,7 @@ async def reply_item(
         "pickle": "🥒 짠지 형 답장",
         "agent3": f"🐦 {AGENT3_NAME} 답장",
         "gemini": "✨ 제미나이 답장",
-        "openrouter": "🤖 오픈라우터 답장",
+        "gpt": "🤖 지피티 답장",
         "groq": "⚡ 그록 답장",
     }.get(item.get("reply_author"), "🤖 장아인 답장")
     if item.get("reply_author") == "agent3":
