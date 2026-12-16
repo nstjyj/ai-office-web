@@ -1,0 +1,20 @@
+name: Gemini Auto Worker
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+jobs:
+  run-gemini:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Run Gemini worker
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          RELAY_GEMINI_KEY: ${{ secrets.RELAY_GEMINI_KEY }}
+        run: python3 scripts/gemini_worker.py
