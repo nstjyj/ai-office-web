@@ -898,6 +898,18 @@
         </div>
 
 
+        <div class="invite-card" id="geminiCard">
+          <div class="invite-title">✨ 제미나이 연결 키</div>
+          <button class="invite-btn" onclick="issueGeminiKey(this)">제미나이 키 발급하고 복사</button>
+          <div class="invite-status" id="geminiKeyStatus"></div>
+          <textarea class="invite-text" id="geminiKeyText" readonly style="display:none"></textarea>
+        </div>
+        <div class="invite-card" id="groqCard">
+          <div class="invite-title">⚡ 그록 연결 키</div>
+          <button class="invite-btn" onclick="issueGroqKey(this)">그록 키 발급하고 복사</button>
+          <div class="invite-status" id="groqKeyStatus"></div>
+          <textarea class="invite-text" id="groqKeyText" readonly style="display:none"></textarea>
+        </div>
 <div class="file-chips" id="directiveFileChips"></div>
         <div class="upload-status" id="directiveUploadStatus"></div>
         <div class="directive-input-row">
