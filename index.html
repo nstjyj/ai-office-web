@@ -31,8 +31,8 @@
       --agent3-accent: #D97706;
       --gemini-bg: #DBEAFE;
       --gemini-accent: #2563EB;
-      --openrouter-bg: #E5E7EB;
-      --openrouter-accent: #111827;
+      --gpt-bg: #E5E7EB;
+      --gpt-accent: #111827;
       --groq-bg: #FFE4E6;
       --groq-accent: #E11D48;
       --primary: #2563EB;
@@ -189,7 +189,7 @@
     .dash-agent.pickle .count-circle { background: var(--pickle-accent); }
     .dash-agent.agent3 .count-circle { background: var(--agent3-accent); }
     .dash-agent.gemini .count-circle { background: var(--gemini-accent); }
-    .dash-agent.openrouter .count-circle { background: var(--openrouter-accent); }
+    .dash-agent.gpt .count-circle { background: var(--gpt-accent); }
     .dash-agent.groq .count-circle { background: var(--groq-accent); }
     .dash-agent.zero .count-circle { opacity: 0.45; }
     .dash-agent.active { outline: 2px solid #F59E0B; outline-offset: 1px; }
@@ -624,7 +624,7 @@
     .avatar.muse { background: var(--muse-accent); }
     .avatar.agent3 { background: var(--agent3-accent); }
     .avatar.gemini { background: var(--gemini-accent); }
-    .avatar.openrouter { background: var(--openrouter-accent); }
+    .avatar.gpt { background: var(--gpt-accent); }
     .avatar.groq { background: var(--groq-accent); }
 
     .sender-name {
@@ -690,7 +690,7 @@
     }
 
     .bubble.gemini { background: var(--gemini-bg); }
-    .bubble.openrouter { background: var(--openrouter-bg); }
+    .bubble.gpt { background: var(--gpt-bg); }
     .bubble.groq { background: var(--groq-bg); }
     .bubble.agent3 {
       background: var(--agent3-bg);
@@ -839,7 +839,7 @@
   <div id="loginGate">
     <div class="login-card">
       <h1>🏢 AI 비서실</h1>
-      <p>허용된 Google 계정으로 로그인하면<br>장아인 · 피클 AI · 버드 · 제미나이 · 오픈라우터 · 그록 통합 비서실에 입장합니다.</p>
+      <p>허용된 Google 계정으로 로그인하면<br>장아인 · 피클 AI · 버드 · 제미나이 · 지피티 · 그록 통합 비서실에 입장합니다.</p>
       <div id="g_id_signin_btn"></div>
       <div class="login-error" id="loginError"></div>
     </div>
@@ -867,7 +867,7 @@
         <button class="dash-agent pickle zero" id="dashPickle" onclick="setFeedFilter('pickle')"><span class="count-circle" id="countPickle">0</span><span>짠지</span></button>
         <button class="dash-agent agent3 zero" id="dashAgent3" onclick="setFeedFilter('agent3')"><span class="count-circle" id="countAgent3">0</span><span>버드</span></button>
         <button class="dash-agent gemini zero" id="dashGemini" onclick="setFeedFilter('gemini')"><span class="count-circle" id="countGemini">0</span><span>제미나이</span></button>
-        <button class="dash-agent openrouter zero" id="dashOpenrouter" onclick="setFeedFilter('openrouter')"><span class="count-circle" id="countOpenrouter">0</span><span>오픈라우터</span></button>
+        <button class="dash-agent gpt zero" id="dashGpt" onclick="setFeedFilter('gpt')"><span class="count-circle" id="countGpt">0</span><span>지피티</span></button>
         <button class="dash-agent groq zero" id="dashGroq" onclick="setFeedFilter('groq')"><span class="count-circle" id="countGroq">0</span><span>그록</span></button>
       </div>
       <div id="dashStatus"></div>
@@ -889,7 +889,7 @@
           <button class="target-pill" id="targetPickleBtn" onclick="setTarget('pickle')">🟢 피클 AI</button>
           <button class="target-pill" id="targetAgent3Btn" onclick="setTarget('agent3')">🟠 버드</button>
           <button class="target-pill" id="targetGeminiBtn" onclick="setTarget('gemini')">🔵 제미나이</button>
-          <button class="target-pill" id="targetOpenrouterBtn" onclick="setTarget('openrouter')">⚫ 오픈라우터</button>
+          <button class="target-pill" id="targetGptBtn" onclick="setTarget('gpt')">⚫ 지피티</button>
           <button class="target-pill" id="targetGroqBtn" onclick="setTarget('groq')">🔴 그록</button>
           <button class="target-pill" id="targetAllBtn" onclick="setAllTargets()">👥 모두</button>
         </div>
@@ -900,12 +900,12 @@
           <div class="invite-status" id="geminiKeyStatus"></div>
           <textarea class="invite-text" id="geminiKeyText" readonly style="display:none" onclick="this.select()"></textarea>
         </div>
-        <div class="invite-card" id="openrouterCard">
-          <div class="invite-title">🤖 오픈라우터 연결 키</div>
-          <div class="invite-desc">키를 발급해서 짠지 형한테 전달하면 오픈라우터가 연결돼요. 재발급하면 이전 키는 바로 무효가 돼요.</div>
-          <button class="invite-btn" id="openrouterKeyBtn" onclick="issueOpenrouterKey(this)">오픈라우터 키 발급하고 복사</button>
-          <div class="invite-status" id="openrouterKeyStatus"></div>
-          <textarea class="invite-text" id="openrouterKeyText" readonly style="display:none" onclick="this.select()"></textarea>
+        <div class="invite-card" id="gptCard">
+          <div class="invite-title">🤖 지피티 연결 키</div>
+          <div class="invite-desc">키를 발급해서 짠지 형한테 전달하면 지피티가 연결돼요. 재발급하면 이전 키는 바로 무효가 돼요.</div>
+          <button class="invite-btn" id="gptKeyBtn" onclick="issueGptKey(this)">지피티 키 발급하고 복사</button>
+          <div class="invite-status" id="gptKeyStatus"></div>
+          <textarea class="invite-text" id="gptKeyText" readonly style="display:none" onclick="this.select()"></textarea>
         </div>
         <div class="invite-card" id="groqCard">
           <div class="invite-title">⚡ 그록 연결 키</div>
@@ -934,7 +934,7 @@
         <button class="filter-pill" data-filter="pickle" onclick="setFeedFilter('pickle')">짠지</button>
         <button class="filter-pill" data-filter="agent3" onclick="setFeedFilter('agent3')">버드</button>
         <button class="filter-pill" data-filter="gemini" onclick="setFeedFilter('gemini')">제미나이</button>
-        <button class="filter-pill" data-filter="openrouter" onclick="setFeedFilter('openrouter')">오픈라우터</button>
+        <button class="filter-pill" data-filter="gpt" onclick="setFeedFilter('gpt')">지피티</button>
         <button class="filter-pill" data-filter="groq" onclick="setFeedFilter('groq')">그록</button>
       </div>
       <div class="room-toolbar">
@@ -1000,13 +1000,13 @@
       pickle: { name: "짠지 형", cls: "pickle", avatar: "🥒" },
       agent3: { name: AGENT3_NAME, cls: "agent3", avatar: "🐦" },
       gemini: { name: "제미나이", cls: "gemini", avatar: "✨" },
-      openrouter: { name: "오픈라우터", cls: "openrouter", avatar: "🤖" },
+      gpt: { name: "지피티", cls: "gpt", avatar: "🤖" },
       groq: { name: "그록", cls: "groq", avatar: "⚡" },
       system: { name: "자동 회의", cls: "muse", avatar: "🤝" },
     };
     /* source(누구 몫인지) -> 담당 비서 */
     function agentOfSource(source) {
-      return { pickle: "pickle", agent3: "agent3", gemini: "gemini", openrouter: "openrouter", groq: "groq" }[source] || "muse";
+      return { pickle: "pickle", agent3: "agent3", gemini: "gemini", gpt: "gpt", groq: "groq" }[source] || "muse";
     }
     function metaOfSource(source) { return AGENT_META[agentOfSource(source)]; }
     function metaOfReply(item) {
@@ -1036,25 +1036,25 @@
     }
 
     function agentKeyOfItem(item) {
-      return { pickle: "pickle", agent3: "agent3", gemini: "gemini", openrouter: "openrouter", groq: "groq" }[item.source] || "muse";
+      return { pickle: "pickle", agent3: "agent3", gemini: "gemini", gpt: "gpt", groq: "groq" }[item.source] || "muse";
     }
 
     function updateDashboard(items) {
-      const counts = { muse: 0, pickle: 0, agent3: 0, gemini: 0, openrouter: 0, groq: 0 };
+      const counts = { muse: 0, pickle: 0, agent3: 0, gemini: 0, gpt: 0, groq: 0 };
       (items || []).forEach(i => {
         if (i.status === "pending") counts[agentKeyOfItem(i)] += 1;
       });
-      const total = counts.muse + counts.pickle + counts.agent3 + counts.gemini + counts.openrouter + counts.groq;
+      const total = counts.muse + counts.pickle + counts.agent3 + counts.gemini + counts.gpt + counts.groq;
       const agentsWaiting = Object.values(counts).filter(c => c > 0).length;
       document.getElementById("dashHeadline").innerText = total
         ? `${agentsWaiting}명이 답할 차례`
         : "모두 답 완료 🎉";
       document.getElementById("dashPending").innerText = total ? `대기 ${total}개` : "";
-      [["Muse", counts.muse], ["Pickle", counts.pickle], ["Agent3", counts.agent3], ["Gemini", counts.gemini], ["Openrouter", counts.openrouter], ["Groq", counts.groq]].forEach(([name, c]) => {
+      [["Muse", counts.muse], ["Pickle", counts.pickle], ["Agent3", counts.agent3], ["Gemini", counts.gemini], ["Gpt", counts.gpt], ["Groq", counts.groq]].forEach(([name, c]) => {
         document.getElementById(`count${name}`).innerText = c;
         document.getElementById(`dash${name}`).classList.toggle("zero", c === 0);
       });
-      const labels = { muse: "🧠 장아인", pickle: "🥒 짠지 형", agent3: "🐦 버드", gemini: "✨ 제미나이", openrouter: "🤖 오픈라우터", groq: "⚡ 그록" };
+      const labels = { muse: "🧠 장아인", pickle: "🥒 짠지 형", agent3: "🐦 버드", gemini: "✨ 제미나이", gpt: "🤖 지피티", groq: "⚡ 그록" };
       const flows = (items || []).filter(i => i.source !== "summary").slice(-3).map(i => {
         const from = (AGENT_META[i.author] || AGENT_META.user).name;
         const to = labels[agentKeyOfItem(i)].split(" ").pop();
@@ -1068,8 +1068,10 @@
         const prog = pend.map(i => i.progress).filter(Boolean).pop();
         const lastReply = mine.filter(i => i.replied_at).map(i => i.replied_at).sort().pop();
         const state = prog ? `⏳ ${escapeHtml(prog)}` : pend.length ? `대기 ${pend.length}개` : "쉬는 중";
-        const last = lastReply ? ` · 마지막 답장 ${formatMsgTime(lastReply)}` : "";
-        return `${labels[key]} ${state}`;
+        const todayKst = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul" }).format(new Date());
+        const todayCount = mine.filter(i => i.replied_at &&
+          new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul" }).format(new Date(i.replied_at)) === todayKst).length;
+        return `${labels[key]} ${state} (오늘 ${todayCount}답)`;
       }).join(" · ");
     }
 
@@ -1085,7 +1087,7 @@
       feedFilter = (feedFilter === filter && filter !== "all") ? "all" : filter;
       document.querySelectorAll(".filter-pill").forEach(p =>
         p.classList.toggle("active", p.dataset.filter === feedFilter));
-      [["dashMuse", "muse"], ["dashPickle", "pickle"], ["dashAgent3", "agent3"], ["dashGemini", "gemini"], ["dashOpenrouter", "openrouter"], ["dashGroq", "groq"]].forEach(([id, key]) =>
+      [["dashMuse", "muse"], ["dashPickle", "pickle"], ["dashAgent3", "agent3"], ["dashGemini", "gemini"], ["dashGpt", "gpt"], ["dashGroq", "groq"]].forEach(([id, key]) =>
         document.getElementById(id).classList.toggle("active", feedFilter === key));
       const roomBtn = document.querySelectorAll(".tab-btn")[1];
       if (roomBtn && !document.getElementById("panel-room").classList.contains("active")) {
@@ -1337,7 +1339,7 @@
       { key: "muse", label: "🟣 장아인" },
       { key: "agent3", label: "🐦 버드" },
       { key: "gemini", label: "✨ 제미나이" },
-      { key: "openrouter", label: "🤖 오픈라우터" },
+      { key: "gpt", label: "🤖 지피티" },
       { key: "groq", label: "⚡ 그록" },
     ];
     let taskOwnerIdx = 0;
@@ -1450,7 +1452,7 @@
     }
 
     /* Tab 1: 비서실 지시 */
-    const ALL_TARGETS = ["web", "pickle", "agent3", "gemini", "openrouter", "groq"];
+    const ALL_TARGETS = ["web", "pickle", "agent3", "gemini", "gpt", "groq"];
 
     function renderTargets() {
       document.getElementById("targetMuseBtn").className = selectedTargets.has("web") ? "target-pill active-muse" : "target-pill";
@@ -1459,13 +1461,13 @@
       if (aBtn) aBtn.className = selectedTargets.has("agent3") ? "target-pill active-agent3" : "target-pill";
       const gBtn = document.getElementById("targetGeminiBtn");
       if (gBtn) gBtn.className = selectedTargets.has("gemini") ? "target-pill active-muse" : "target-pill";
-      const pBtn = document.getElementById("targetOpenrouterBtn");
-      if (pBtn) pBtn.className = selectedTargets.has("openrouter") ? "target-pill active-pickle" : "target-pill";
+      const pBtn = document.getElementById("targetGptBtn");
+      if (pBtn) pBtn.className = selectedTargets.has("gpt") ? "target-pill active-pickle" : "target-pill";
       const qBtn = document.getElementById("targetGroqBtn");
       if (qBtn) qBtn.className = selectedTargets.has("groq") ? "target-pill active-agent3" : "target-pill";
       const allBtn = document.getElementById("targetAllBtn");
       if (allBtn) allBtn.className = selectedTargets.size === ALL_TARGETS.length ? "target-pill active-muse" : "target-pill";
-      const names = { web: "장아인", pickle: "짠지 형", agent3: "버드", gemini: "제미나이", openrouter: "오픈라우터", groq: "그록" };
+      const names = { web: "장아인", pickle: "짠지 형", agent3: "버드", gemini: "제미나이", gpt: "지피티", groq: "그록" };
       const picked = ALL_TARGETS.filter(t => selectedTargets.has(t)).map(t => names[t]);
       const inp = document.getElementById("directiveInput");
       if (inp) inp.placeholder = (picked.length === ALL_TARGETS.length ? "모두" : picked.join(" + ")) + "한테 1회 질문...";
@@ -1504,17 +1506,17 @@
       } finally { btn.disabled = false; }
     }
 
-    async function issueOpenrouterKey(btn) {
-      if (!confirm("오픈라우터 키를 새로 발급하면 이전 키는 바로 무효가 돼요. 계속할까요?")) return;
+    async function issueGptKey(btn) {
+      if (!confirm("지피티 키를 새로 발급하면 이전 키는 바로 무효가 돼요. 계속할까요?")) return;
       btn.disabled = true;
       try {
-        const data = await apiFetch("/api/openrouter/key", { method: "POST" });
-        const ta = document.getElementById("openrouterKeyText");
+        const data = await apiFetch("/api/gpt/key", { method: "POST" });
+        const ta = document.getElementById("gptKeyText");
         ta.value = data.api_key; ta.style.display = "block";
         try { await navigator.clipboard.writeText(data.api_key); } catch (e) {}
-        document.getElementById("openrouterKeyStatus").innerText = "키 발급 완료. 짠지 형한테 전달해줘. (복사됨)";
+        document.getElementById("gptKeyStatus").innerText = "키 발급 완료. 짠지 형한테 전달해줘. (복사됨)";
       } catch (e) {
-        document.getElementById("openrouterKeyStatus").innerText = "발급 실패: " + e.message;
+        document.getElementById("gptKeyStatus").innerText = "발급 실패: " + e.message;
       } finally { btn.disabled = false; }
     }
 
