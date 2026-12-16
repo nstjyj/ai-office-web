@@ -1,4 +1,4 @@
-/* AI 비서실 웹 푸시 서비스워커 — v2026-12-16-target-label */
+/* AI 비서실 웹 푸시 서비스워커 — v2026-12-16-multi-target */
 self.addEventListener("install", (event) => {
   self.skipWaiting();
 });
