@@ -1,7 +1,7 @@
 """그록 자동 비서 워커: 릴레이에서 groq 몫 질문을 가져와 Groq 무료 티어로 답한다.
 필요한 Secrets: GROQ_API_KEY, RELAY_GROQ_KEY. 선택: RELAY_BASE_URL, GROQ_MODEL.
 """
-import json, os, time, urllib.request
+import json, os, time, urllib.error, urllib.request
 
 BASE = os.environ.get("RELAY_BASE_URL", "https://ai-office-relay-rwd9.onrender.com").rstrip("/")
 RELAY_KEY = os.environ["RELAY_GROQ_KEY"]
@@ -54,7 +54,9 @@ if __name__ == "__main__":
     for i in range(10):
         try:
             main()
+        except urllib.error.HTTPError as e:
+            print("HTTP 오류", e.code, e.read().decode()[:500])
         except Exception as e:
-            print("오류", e)
+            print("오류", repr(e))
         if i < 9:
             time.sleep(30)
