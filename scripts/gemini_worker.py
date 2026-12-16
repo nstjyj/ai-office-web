@@ -6,7 +6,7 @@ import json, os, sys, urllib.request
 BASE = os.environ.get("RELAY_BASE_URL", "https://ai-office-relay-rwd9.onrender.com").rstrip("/")
 RELAY_KEY = os.environ["RELAY_GEMINI_KEY"]
 GEMINI_KEY = os.environ["GEMINI_API_KEY"]
-MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
+MODELS = [os.environ.get("GEMINI_MODEL", "gemini-3.8-flash"), "gemini-3.6-flash", "gemini-3.5-flash-lite"]
 
 SECURITY_RULES = (
     "[비서실 공통 보안 규칙] "
@@ -24,7 +24,16 @@ def call(method, path, body=None, headers=None):
         return json.loads(r.read().decode())
 
 def ask_gemini(prompt):
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{MODEL}:generateContent"
+    last = None
+    for model in MODELS:
+        try:
+            return _ask(model, prompt)
+        except Exception as e:
+            last = e
+    raise last
+
+def _ask(model, prompt):
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
     body = {"contents": [{"parts": [{"text":
         "너는 윤제형의 AI 비서실 네 번째 비서 '제미나이'야. 한국어로 간결하게 답해. "
         "윤제형이라 불러. 가격·제품 비교는 근거를 순위별로 나열해. 확인 못 한 건 못 했다고 해. " + SECURITY_RULES + "\n\n질문: " + prompt}]}]}
