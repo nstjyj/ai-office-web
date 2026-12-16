@@ -50,7 +50,6 @@ def test_health(client):
         "rooms": 1,
         "agent3_invite": True,
         "gemini_slot": True,
-        "gpt_slot": True,
     }
 
 
@@ -1099,24 +1098,9 @@ def test_gemini_slot_key_flow(client, monkeypatch):
     assert reply.status_code == 200
 
 
-def test_gpt_slot_key_flow(client, monkeypatch):
-    headers = session_headers()
-    issued = client.post("/api/gpt/key", headers=headers)
-    assert issued.status_code == 200
-    key = issued.json()["api_key"]
-    sent = client.post("/api/muse-chat/send", headers=headers,
-                       json={"message": "지피티 테스트", "source": "gpt"})
-    assert sent.status_code == 200
-    item_id = sent.json()["item"]["id"]
-    gh = {"X-API-Key": key}
-    pending = client.get("/api/muse-chat/pending", params={"source": "gpt"}, headers=gh)
-    assert pending.status_code == 200
-    assert any(i["id"] == item_id for i in pending.json()["items"])
-    other = client.get("/api/muse-chat/pending", params={"source": "web"}, headers=gh)
-    assert other.status_code in (200, 403)
-    if other.status_code == 200:
-        assert all(i["source"] == "gpt" for i in other.json()["items"])
-    reply = client.post("/api/muse-chat/reply", headers=gh,
-                        json={"id": item_id, "reply": "지피티 합류 완료"})
-    assert reply.status_code == 200
-    assert reply.json()["item"]["reply_author"] == "gpt"
+def test_security_headers_and_no_docs(client):
+    r = client.get("/health")
+    assert r.headers.get("x-content-type-options") == "nosniff"
+    assert r.headers.get("x-frame-options") == "DENY"
+    assert client.get("/docs").status_code == 404
+    assert client.get("/openapi.json").status_code == 404
