@@ -474,6 +474,24 @@
       color: var(--text);
     }
 
+    .msg-time {
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--text);
+      opacity: 0.55;
+      margin-left: 6px;
+      white-space: nowrap;
+    }
+
+    .date-divider {
+      text-align: center;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--text);
+      opacity: 0.55;
+      margin: 14px 0 8px;
+    }
+
     .meeting-badge {
       font-size: 10px;
       font-weight: 700;
@@ -861,7 +879,7 @@
       if (directiveTimer) clearInterval(directiveTimer);
       if (roomTimer) clearInterval(roomTimer);
       directiveTimer = setInterval(pollDirectives, 15000);
-      roomTimer = setInterval(() => pollFeed(), 5000);
+      roomTimer = setInterval(() => pollFeed(), 3000);
     }
 
 
@@ -1243,7 +1261,7 @@
             : `<div class="directive-a">⏳ ${escapeHtml(item.progress || "대기 중")}…</div>`;
           card.innerHTML = `
             <div class="directive-meta">
-              <span>${who}</span>
+              <span>${who}<span class="msg-time">${formatMsgTime(item.replied_at || item.created_at)}</span></span>
               <span>${stateText}</span>
             </div>
             <div class="directive-q">Q. ${escapeHtml(item.message)}</div>
@@ -1351,7 +1369,7 @@
       if (feedCheckInFlight) return;
       feedCheckInFlight = true;
       try {
-        // 5초마다 가벼운 서명만 확인하고, 새 글·답변이 있을 때만 전체를 다시 받는다.
+        // 3초마다 가벼운 서명만 확인하고, 새 글·답변이 있을 때만 전체를 다시 받는다.
         if (!force && lastFeedSignature) {
           try {
             const sig = await apiFetch("/api/agent-chat/feed-signature");
@@ -1374,9 +1392,18 @@
         const latestPending = pendingItems[pendingItems.length - 1];
         document.getElementById("roomStatusText").innerText = latestPending
           ? `⏳ ${latestPending.progress || "다음 답변을 기다려요"}`
-          : "✅ 동기화 완료 (5초마다 자동 확인)";
+          : "✅ 동기화 완료 (3초마다 자동 확인)";
 
+        let lastDateKey = "";
         items.forEach(item => {
+          const dk = dateKeyOf(item.created_at);
+          if (dk && dk !== lastDateKey) {
+            lastDateKey = dk;
+            const divider = document.createElement("div");
+            divider.className = "date-divider";
+            divider.innerText = `— ${dateLabelOf(item.created_at)} —`;
+            area.appendChild(divider);
+          }
           const isMeeting = Boolean(item.meeting_id && item.max_turns >= 2);
           const turnBadge = isMeeting ? `<span class="meeting-badge">회의 ${item.turn_index}/${item.max_turns}</span>` : "";
           // 글쓴이 구분: author가 없는 옛 글은 말머리로 추정한다.
@@ -1396,7 +1423,7 @@
               row.className = "msg-row user";
               row.innerHTML = `
                 ${turnBadge}
-                <span class="sender-name">${authorMeta.name}</span>
+                <span class="sender-name">${authorMeta.name}</span><span class="msg-time">${formatMsgTime(item.created_at)}</span>
                 <div class="bubble user">${formatMessageHtml(cleanText)}</div>
               `;
             } else {
@@ -1404,7 +1431,7 @@
               row.innerHTML = `
                 <div class="ai-header">
                   <div class="avatar ${authorMeta.cls}">${authorMeta.avatar}</div>
-                  <span class="sender-name">${authorMeta.name}</span>
+                  <span class="sender-name">${authorMeta.name}</span><span class="msg-time">${formatMsgTime(item.created_at)}</span>
                   ${turnBadge}
                 </div>
                 <div class="bubble ${authorMeta.cls}">${formatMessageHtml(cleanText)}</div>
@@ -1433,7 +1460,7 @@
             aiRow.innerHTML = `
               <div class="ai-header">
                 <div class="avatar ${cls}">${avatarChar}</div>
-                <span class="sender-name">${nameText}</span>
+                <span class="sender-name">${nameText}</span><span class="msg-time">${formatMsgTime(item.created_at)}</span>
                 ${turnBadge}
               </div>
               <div class="bubble ${cls}">⏳ ${escapeHtml(item.progress || "생각 중")}…</div>
@@ -1453,7 +1480,7 @@
             aiRow.innerHTML = `
               <div class="ai-header">
                 <div class="avatar ${cls}">${avatarChar}</div>
-                <span class="sender-name">${nameText}</span>
+                <span class="sender-name">${nameText}</span><span class="msg-time">${formatMsgTime(item.replied_at || item.created_at)}</span>
                 ${turnBadge}
               </div>
               <div class="bubble ${cls}">${formatMessageHtml(item.reply)}</div>
@@ -1478,6 +1505,37 @@
     window.addEventListener("focus", () => {
       if (getToken()) pollFeed();
     });
+
+    // 글마다 한국 시간으로 날짜·시간을 딱딱 보여준다.
+    function kstParts(iso) {
+      const d = new Date(iso);
+      if (isNaN(d)) return null;
+      const parts = {};
+      new Intl.DateTimeFormat("ko-KR", {
+        timeZone: "Asia/Seoul", year: "numeric", month: "numeric", day: "numeric",
+        weekday: "short", hour: "numeric", minute: "2-digit", hour12: true
+      }).formatToParts(d).forEach(p => { parts[p.type] = p.value; });
+      return parts;
+    }
+
+    function formatMsgTime(iso) {
+      const p = kstParts(iso);
+      if (!p) return "";
+      const today = kstParts(new Date().toISOString());
+      const time = `${p.dayPeriod} ${p.hour}:${p.minute}`;
+      if (p.year === today.year && p.month === today.month && p.day === today.day) return time;
+      return `${p.month}월 ${p.day}일 ${time}`;
+    }
+
+    function dateKeyOf(iso) {
+      const p = kstParts(iso);
+      return p ? `${p.year}-${p.month}-${p.day}` : "";
+    }
+
+    function dateLabelOf(iso) {
+      const p = kstParts(iso);
+      return p ? `${p.month}월 ${p.day}일 ${p.weekday}요일` : "";
+    }
 
     function escapeHtml(str) {
       return String(str)

@@ -1,4 +1,4 @@
-/* AI 비서실 웹 푸시 서비스워커 — v2026-12-16-live-feed-5s */
+/* AI 비서실 웹 푸시 서비스워커 — v2026-12-16-live-feed-3s-timestamps */
 self.addEventListener("install", (event) => {
   self.skipWaiting();
 });
