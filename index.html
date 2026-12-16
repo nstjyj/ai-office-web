@@ -2062,7 +2062,7 @@
             }
             row.appendChild(makeShareRow(authorMeta.name, cleanText, item.source === "summary" ? "web" : item.source));
             area.appendChild(row);
-          } else {
+          } else if (!isDupQuestion) {
             // 2턴 이후 중계문은 가운데 한 줄 배지로 접기
             const targetLabel = { pickle: "피클AI", agent3: AGENT3_NAME }[item.source] || "장아인";
             const relay = document.createElement("div");
