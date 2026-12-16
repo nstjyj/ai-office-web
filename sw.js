@@ -1,4 +1,4 @@
-/* AI 비서실 웹 푸시 서비스워커 — v2026-12-16-wake */
+/* AI 비서실 웹 푸시 서비스워커 — v2026-12-16-gemini-fix */
 self.addEventListener("install", (event) => {
   self.skipWaiting();
 });
