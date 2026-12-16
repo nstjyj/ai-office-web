@@ -1017,7 +1017,7 @@
       document.getElementById("dashHeadline").innerText = total
         ? `${agentsWaiting}명이 답할 차례`
         : "모두 답 완료 🎉";
-      document.getElementById("dashPending").innerText = total ? `PENDING ${total}` : "";
+      document.getElementById("dashPending").innerText = total ? `대기 ${total}개` : "";
       [["Muse", counts.muse], ["Pickle", counts.pickle], ["Agent3", counts.agent3]].forEach(([name, c]) => {
         document.getElementById(`count${name}`).innerText = c;
         document.getElementById(`dash${name}`).classList.toggle("zero", c === 0);
