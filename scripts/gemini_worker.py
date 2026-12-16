@@ -1,7 +1,7 @@
 """제미나이 자동 비서 워커: 릴레이에서 gemini 몫 질문을 가져와 Gemini 무료 티어로 답한다.
 필요한 Secrets: GEMINI_API_KEY, RELAY_GEMINI_KEY. 선택: RELAY_BASE_URL, GEMINI_MODEL.
 """
-import json, os, sys, urllib.request
+import json, os, sys, time, urllib.request
 
 BASE = os.environ.get("RELAY_BASE_URL", "https://ai-office-relay-rwd9.onrender.com").rstrip("/")
 RELAY_KEY = os.environ["RELAY_GEMINI_KEY"]
@@ -59,4 +59,11 @@ def main():
         print("답장 완료", item["id"])
 
 if __name__ == "__main__":
-    main()
+    # 알람(5분) 사이를 메우려고 30초마다 9번 더 확인한다 (총 약 4.5분 상주).
+    for i in range(10):
+        try:
+            main()
+        except Exception as e:
+            print("오류", e)
+        if i < 9:
+            time.sleep(30)

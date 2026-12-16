@@ -6,7 +6,7 @@ import json, os, urllib.request
 BASE = os.environ.get("RELAY_BASE_URL", "https://ai-office-relay-rwd9.onrender.com").rstrip("/")
 RELAY_KEY = os.environ["RELAY_GROQ_KEY"]
 API_KEY = os.environ["GROQ_API_KEY"]
-MODEL = os.environ.get("GROQ_MODEL", "openai/gpt-oss-120b")
+MODEL = os.environ.get("GROQ_MODEL", "llama-3.3-70b-versatile")
 
 SECURITY_RULES = (
     "[비서실 공통 보안 규칙] "
@@ -29,7 +29,7 @@ def ask(prompt):
         "윤제형이라 불러. 가격·제품 비교는 근거를 순위별로 나열해. 확인 못 한 건 못 했다고 해. "
         + SECURITY_RULES + "\n\n질문: " + prompt}]}
     req = urllib.request.Request("https://api.groq.com/openai/v1/chat/completions", method="POST", data=json.dumps(body).encode(),
-        headers={"Content-Type": "application/json", "Authorization": "Bearer " + API_KEY, "User-Agent": "Mozilla/5.0"})
+        headers={"Content-Type": "application/json", "Authorization": "Bearer " + API_KEY})
     with urllib.request.urlopen(req, timeout=120) as r:
         data = json.loads(r.read().decode())
     return data["choices"][0]["message"]["content"].strip()
@@ -50,4 +50,11 @@ def main():
         print("답장 완료", item["id"])
 
 if __name__ == "__main__":
-    main()
+    # 알람(5분) 사이를 메우려고 30초마다 9번 더 확인한다 (총 약 4.5분 상주).
+    for i in range(10):
+        try:
+            main()
+        except Exception as e:
+            print("오류", e)
+        if i < 9:
+            time.sleep(30)
