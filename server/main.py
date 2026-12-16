@@ -340,6 +340,38 @@ def _save_agent3_keys(keys: Dict[str, Dict[str, Any]]) -> None:
         _atomic_write_json(_agent3_keys_path(), keys)
 
 
+# ---------------------------------------------------------------------------
+# 연결 코드(페어링): 웹에서 발급한 6자리 코드로 미니앱이 세션을 받는다
+# 코드 평문은 저장하지 않고 해시만 둔다. 5분 만료, 1회용,
+# 오입력 5회 누적 시 활성 코드 전부 즉시 폐기(브루트포스 방지).
+# ---------------------------------------------------------------------------
+
+PAIR_CODE_TTL_SECONDS = 300
+PAIR_MAX_FAILED_ATTEMPTS = 5
+PAIR_SESSION_TTL_SECONDS = 90 * 24 * 60 * 60
+
+
+def _pair_codes_path() -> Path:
+    return _data_dir() / "pair_codes.json"
+
+
+def _load_pair_codes() -> Dict[str, Dict[str, Any]]:
+    if _db_enabled():
+        data = _kv_get("pair_codes") or {}
+    else:
+        data = _read_json(_pair_codes_path(), {})
+    if not isinstance(data, dict):
+        return {}
+    return {str(k): v for k, v in data.items() if isinstance(v, dict)}
+
+
+def _save_pair_codes(codes: Dict[str, Dict[str, Any]]) -> None:
+    if _db_enabled():
+        _kv_set("pair_codes", codes)
+    else:
+        _atomic_write_json(_pair_codes_path(), codes)
+
+
 def _agent3_room_for_key(x_api_key: Optional[str]) -> Optional[str]:
     """agent3 자격증명(기존 API 키 또는 수신함 세션 토큰)이 어느 방 것인지 반환한다."""
     if not x_api_key:
@@ -548,14 +580,14 @@ def _session_secret() -> bytes:
     return secret.encode("utf-8")
 
 
-def create_session_token(email: str, name: str = "") -> str:
+def create_session_token(email: str, name: str = "", ttl_seconds: int = SESSION_TTL_SECONDS) -> str:
     now = int(time.time())
     payload = {
         "sub": email,
         "email": email,
         "name": name,
         "iat": now,
-        "exp": now + SESSION_TTL_SECONDS,
+        "exp": now + ttl_seconds,
     }
     payload_part = _b64url_encode(
         json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
@@ -789,6 +821,10 @@ def verify_google_id_token(token: str) -> Dict[str, Any]:
 
 class GoogleAuthRequest(BaseModel):
     id_token: str = Field(min_length=1)
+
+
+class PairRedeemRequest(BaseModel):
+    code: str = Field(min_length=6, max_length=6)
 
 
 class SendRequest(BaseModel):
@@ -1147,6 +1183,67 @@ async def auth_google(body: GoogleAuthRequest) -> Dict[str, Any]:
         "name": name,
         "room": room,
         "expires_in": SESSION_TTL_SECONDS,
+    }
+
+
+@app.post("/api/pair/code")
+async def pair_code_issue(
+    authorization: Optional[str] = Header(default=None),
+) -> Dict[str, Any]:
+    """로그인한 방 주인만 연결 코드를 발급한다. 같은 방의 이전 코드는 폐기."""
+    session = _session_room_or_403(authorization)
+    payload = session["payload"]
+    code = f"{secrets.randbelow(1000000):06d}"
+    now = int(time.time())
+    with _storage_lock:
+        codes = {
+            h: e for h, e in _load_pair_codes().items()
+            if e.get("room") != session["room"] and int(e.get("expires_at") or 0) > now
+        }
+        codes[_hash_api_key(code)] = {
+            "email": payload.get("email", ""),
+            "name": payload.get("name", ""),
+            "room": session["room"],
+            "expires_at": now + PAIR_CODE_TTL_SECONDS,
+            "failed_attempts": 0,
+        }
+        _save_pair_codes(codes)
+    return {"ok": True, "code": code, "expires_in": PAIR_CODE_TTL_SECONDS}
+
+
+@app.post("/api/pair/redeem")
+async def pair_code_redeem(body: PairRedeemRequest) -> Dict[str, Any]:
+    """연결 코드를 세션 토큰으로 교환한다. 1회용, 오입력 5회면 코드 폐기."""
+    code = body.code.strip()
+    if not code.isdigit():
+        raise HTTPException(status_code=400, detail="6자리 숫자 코드를 입력하세요.")
+    now = int(time.time())
+    with _storage_lock:
+        codes = {
+            h: e for h, e in _load_pair_codes().items()
+            if int(e.get("expires_at") or 0) > now
+        }
+        entry = codes.pop(_hash_api_key(code), None)
+        if entry is None:
+            # 오입력 누적: 활성 코드 전부에 세고, 5회 도달 시 전부 폐기한다.
+            for e in codes.values():
+                e["failed_attempts"] = int(e.get("failed_attempts") or 0) + 1
+            codes = {
+                h: e for h, e in codes.items()
+                if int(e.get("failed_attempts") or 0) < PAIR_MAX_FAILED_ATTEMPTS
+            }
+            _save_pair_codes(codes)
+            raise HTTPException(status_code=401, detail="코드가 틀렸거나 만료됐습니다.")
+        _save_pair_codes(codes)
+    email = str(entry.get("email") or "")
+    name = str(entry.get("name") or "")
+    return {
+        "ok": True,
+        "session_token": create_session_token(email, name, PAIR_SESSION_TTL_SECONDS),
+        "email": email,
+        "name": name,
+        "room": entry.get("room"),
+        "expires_in": PAIR_SESSION_TTL_SECONDS,
     }
 
 

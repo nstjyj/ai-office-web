@@ -858,6 +858,12 @@
           <textarea class="invite-text" id="inviteText" readonly style="display:none" onclick="this.select()"></textarea>
           <button class="invite-copy-btn" id="inviteCopyBtn" style="display:none" onclick="copyInviteText(this)">📋 안내문 다시 복사</button>
         </div>
+        <div class="invite-card" id="pairCard">
+          <div class="invite-title">🔗 짠지 앱 연결 코드</div>
+          <div class="invite-desc">코드를 발급해서 짠지 앱에 입력하면 키 없이 연결돼요. 5분 안에 한 번만 쓸 수 있고, 5번 틀리면 폐기돼요.</div>
+          <button class="invite-btn" id="pairBtn" onclick="issuePairCode(this)">연결 코드 발급</button>
+          <div class="invite-status" id="pairStatus" style="font-size:28px;font-weight:900;letter-spacing:6px;text-align:center"></div>
+        </div>
         <div class="file-chips" id="directiveFileChips"></div>
         <div class="upload-status" id="directiveUploadStatus"></div>
         <div class="directive-input-row">
@@ -1230,6 +1236,31 @@
         const btn = document.getElementById("inviteBtn");
         if (btn && agent3Invited) btn.innerText = "초대 링크 재발급하고 안내문 복사";
       } catch (e) { /* 옛 서버면 조용히 넘어간다 */ }
+    }
+
+    let pairCountdown = null;
+    async function issuePairCode(btn) {
+      const statusEl = document.getElementById("pairStatus");
+      btn.disabled = true;
+      statusEl.style.fontSize = "13px";
+      statusEl.innerText = "발급 중…";
+      try {
+        const data = await apiFetch("/api/pair/code", { method: "POST", body: "{}" });
+        let left = data.expires_in || 300;
+        const render = () => {
+          statusEl.style.fontSize = "28px";
+          statusEl.innerText = left > 0 ? data.code : "만료됐어요";
+          btn.innerText = left > 0 ? `연결 코드 재발급 (${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")})` : "연결 코드 발급";
+        };
+        render();
+        clearInterval(pairCountdown);
+        pairCountdown = setInterval(() => { left -= 1; render(); if (left <= 0) clearInterval(pairCountdown); }, 1000);
+      } catch (e) {
+        statusEl.style.fontSize = "13px";
+        statusEl.innerText = "발급 실패: " + e.message;
+      } finally {
+        btn.disabled = false;
+      }
     }
 
     async function issueAgent3Invite(btn) {

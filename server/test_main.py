@@ -1000,3 +1000,35 @@ def test_agent3_form_cookie_only_and_isolation(client, monkeypatch):
         "/agent3/send", data={"message": "x", "s": main_session}
     ).status_code == 401
     assert client.get("/agent3", params={"s": main_session}).status_code == 401
+
+
+def test_pair_code_redeem_once_and_session_works(client):
+    issued = client.post("/api/pair/code", headers=session_headers())
+    assert issued.status_code == 200
+    code = issued.json()["code"]
+    assert len(code) == 6 and code.isdigit()
+    assert issued.json()["expires_in"] == 300
+
+    redeemed = client.post("/api/pair/redeem", json={"code": code})
+    assert redeemed.status_code == 200
+    token = redeemed.json()["session_token"]
+    feed = client.get(
+        "/api/agent-chat/feed", headers={"Authorization": f"Bearer {token}"}
+    )
+    assert feed.status_code == 200
+
+    # 1회용: 같은 코드 재사용 불가
+    assert client.post("/api/pair/redeem", json={"code": code}).status_code == 401
+
+
+def test_pair_code_discarded_after_five_wrong_attempts(client):
+    code = client.post("/api/pair/code", headers=session_headers()).json()["code"]
+    wrong = "000000" if code != "000000" else "111111"
+    for _ in range(5):
+        assert client.post("/api/pair/redeem", json={"code": wrong}).status_code == 401
+    # 5회 오입력 후에는 맞는 코드도 폐기됨
+    assert client.post("/api/pair/redeem", json={"code": code}).status_code == 401
+
+
+def test_pair_code_requires_login_session(client):
+    assert client.post("/api/pair/code", headers=API_HEADERS).status_code in (401, 403)
