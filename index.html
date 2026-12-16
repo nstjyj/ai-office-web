@@ -31,6 +31,8 @@
       --agent3-accent: #D97706;
       --gemini-bg: #DBEAFE;
       --gemini-accent: #2563EB;
+      --gpt-bg: #DCFCE7;
+      --gpt-accent: #16A34A;
       --primary: #2563EB;
     }
 
@@ -185,6 +187,7 @@
     .dash-agent.pickle .count-circle { background: var(--pickle-accent); }
     .dash-agent.agent3 .count-circle { background: var(--agent3-accent); }
     .dash-agent.gemini .count-circle { background: var(--gemini-accent); }
+    .dash-agent.gpt .count-circle { background: var(--gpt-accent); }
     .dash-agent.zero .count-circle { opacity: 0.45; }
     .dash-agent.active { outline: 2px solid #F59E0B; outline-offset: 1px; }
     #dashBar.collapsed #dashHeadline,
@@ -614,6 +617,7 @@
     .avatar.muse { background: var(--muse-accent); }
     .avatar.agent3 { background: var(--agent3-accent); }
     .avatar.gemini { background: var(--gemini-accent); }
+    .avatar.gpt { background: var(--gpt-accent); }
 
     .sender-name {
       font-size: 12px;
@@ -678,6 +682,7 @@
     }
 
     .bubble.gemini { background: var(--gemini-bg); }
+    .bubble.gpt { background: var(--gpt-bg); }
     .bubble.agent3 {
       background: var(--agent3-bg);
       color: var(--text);
@@ -825,7 +830,7 @@
   <div id="loginGate">
     <div class="login-card">
       <h1>🏢 AI 비서실</h1>
-      <p>허용된 Google 계정으로 로그인하면<br>장아인 · 피클 AI · 버드 · 제미나이 통합 비서실에 입장합니다.</p>
+      <p>허용된 Google 계정으로 로그인하면<br>장아인 · 피클 AI · 버드 · 제미나이 · 지피티 통합 비서실에 입장합니다.</p>
       <div id="g_id_signin_btn"></div>
       <div class="login-error" id="loginError"></div>
     </div>
@@ -853,6 +858,7 @@
         <button class="dash-agent pickle zero" id="dashPickle" onclick="setFeedFilter('pickle')"><span class="count-circle" id="countPickle">0</span><span>짠지</span></button>
         <button class="dash-agent agent3 zero" id="dashAgent3" onclick="setFeedFilter('agent3')"><span class="count-circle" id="countAgent3">0</span><span>버드</span></button>
         <button class="dash-agent gemini zero" id="dashGemini" onclick="setFeedFilter('gemini')"><span class="count-circle" id="countGemini">0</span><span>제미나이</span></button>
+        <button class="dash-agent gpt zero" id="dashGpt" onclick="setFeedFilter('gpt')"><span class="count-circle" id="countGpt">0</span><span>지피티</span></button>
       </div>
       <div id="dashStatus"></div>
     </div>
@@ -872,6 +878,7 @@
           <button class="target-pill" id="targetPickleBtn" onclick="setTarget('pickle')">🟢 피클 AI</button>
           <button class="target-pill" id="targetAgent3Btn" onclick="setTarget('agent3')">🟠 버드</button>
           <button class="target-pill" id="targetGeminiBtn" onclick="setTarget('gemini')">🔵 제미나이</button>
+          <button class="target-pill" id="targetGptBtn" onclick="setTarget('gpt')">🟩 지피티</button>
           <button class="target-pill" id="targetAllBtn" onclick="setAllTargets()">👥 모두</button>
         </div>
         <div class="invite-card" id="geminiCard">
@@ -880,6 +887,13 @@
           <button class="invite-btn" id="geminiKeyBtn" onclick="issueGeminiKey(this)">제미나이 키 발급하고 복사</button>
           <div class="invite-status" id="geminiKeyStatus"></div>
           <textarea class="invite-text" id="geminiKeyText" readonly style="display:none" onclick="this.select()"></textarea>
+        </div>
+        <div class="invite-card" id="gptCard">
+          <div class="invite-title">🤖 지피티 연결 키</div>
+          <div class="invite-desc">키를 발급해서 GitHub Secrets의 RELAY_GPT_KEY에 넣으면 지피티(GitHub Models, 무료)가 자동으로 답해요. 별도 API 키는 필요 없어요. 재발급하면 이전 키는 바로 무효가 돼요.</div>
+          <button class="invite-btn" id="gptKeyBtn" onclick="issueGptKey(this)">지피티 키 발급하고 복사</button>
+          <div class="invite-status" id="gptKeyStatus"></div>
+          <textarea class="invite-text" id="gptKeyText" readonly style="display:none" onclick="this.select()"></textarea>
         </div>
         <div class="file-chips" id="directiveFileChips"></div>
         <div class="upload-status" id="directiveUploadStatus"></div>
@@ -901,6 +915,7 @@
         <button class="filter-pill" data-filter="pickle" onclick="setFeedFilter('pickle')">짠지</button>
         <button class="filter-pill" data-filter="agent3" onclick="setFeedFilter('agent3')">버드</button>
         <button class="filter-pill" data-filter="gemini" onclick="setFeedFilter('gemini')">제미나이</button>
+        <button class="filter-pill" data-filter="gpt" onclick="setFeedFilter('gpt')">지피티</button>
       </div>
       <div class="room-toolbar">
         <span id="roomStatusText">연결됨</span>
@@ -965,11 +980,12 @@
       pickle: { name: "짠지 형", cls: "pickle", avatar: "P" },
       agent3: { name: AGENT3_NAME, cls: "agent3", avatar: "🐦" },
       gemini: { name: "제미나이", cls: "gemini", avatar: "✨" },
+      gpt: { name: "지피티", cls: "gpt", avatar: "🤖" },
       system: { name: "자동 회의", cls: "muse", avatar: "🤝" },
     };
     /* source(누구 몫인지) -> 담당 비서 */
     function agentOfSource(source) {
-      return { pickle: "pickle", agent3: "agent3", gemini: "gemini" }[source] || "muse";
+      return { pickle: "pickle", agent3: "agent3", gemini: "gemini", gpt: "gpt" }[source] || "muse";
     }
     function metaOfSource(source) { return AGENT_META[agentOfSource(source)]; }
     function metaOfReply(item) {
@@ -999,25 +1015,25 @@
     }
 
     function agentKeyOfItem(item) {
-      return { pickle: "pickle", agent3: "agent3", gemini: "gemini" }[item.source] || "muse";
+      return { pickle: "pickle", agent3: "agent3", gemini: "gemini", gpt: "gpt" }[item.source] || "muse";
     }
 
     function updateDashboard(items) {
-      const counts = { muse: 0, pickle: 0, agent3: 0, gemini: 0 };
+      const counts = { muse: 0, pickle: 0, agent3: 0, gemini: 0, gpt: 0 };
       (items || []).forEach(i => {
         if (i.status === "pending") counts[agentKeyOfItem(i)] += 1;
       });
-      const total = counts.muse + counts.pickle + counts.agent3 + counts.gemini;
+      const total = counts.muse + counts.pickle + counts.agent3 + counts.gemini + counts.gpt;
       const agentsWaiting = Object.values(counts).filter(c => c > 0).length;
       document.getElementById("dashHeadline").innerText = total
         ? `${agentsWaiting}명이 답할 차례`
         : "모두 답 완료 🎉";
       document.getElementById("dashPending").innerText = total ? `대기 ${total}개` : "";
-      [["Muse", counts.muse], ["Pickle", counts.pickle], ["Agent3", counts.agent3], ["Gemini", counts.gemini]].forEach(([name, c]) => {
+      [["Muse", counts.muse], ["Pickle", counts.pickle], ["Agent3", counts.agent3], ["Gemini", counts.gemini], ["Gpt", counts.gpt]].forEach(([name, c]) => {
         document.getElementById(`count${name}`).innerText = c;
         document.getElementById(`dash${name}`).classList.toggle("zero", c === 0);
       });
-      const labels = { muse: "🧠 장아인", pickle: "🥒 짠지 형", agent3: "🐦 버드", gemini: "✨ 제미나이" };
+      const labels = { muse: "🧠 장아인", pickle: "🥒 짠지 형", agent3: "🐦 버드", gemini: "✨ 제미나이", gpt: "🤖 지피티" };
       document.getElementById("dashStatus").innerHTML = Object.keys(labels).map(key => {
         const mine = (items || []).filter(i => agentKeyOfItem(i) === key);
         const pend = mine.filter(i => i.status === "pending");
@@ -1041,7 +1057,7 @@
       feedFilter = (feedFilter === filter && filter !== "all") ? "all" : filter;
       document.querySelectorAll(".filter-pill").forEach(p =>
         p.classList.toggle("active", p.dataset.filter === feedFilter));
-      [["dashMuse", "muse"], ["dashPickle", "pickle"], ["dashAgent3", "agent3"], ["dashGemini", "gemini"]].forEach(([id, key]) =>
+      [["dashMuse", "muse"], ["dashPickle", "pickle"], ["dashAgent3", "agent3"], ["dashGemini", "gemini"], ["dashGpt", "gpt"]].forEach(([id, key]) =>
         document.getElementById(id).classList.toggle("active", feedFilter === key));
       const roomBtn = document.querySelectorAll(".tab-btn")[1];
       if (roomBtn && !document.getElementById("panel-room").classList.contains("active")) {
@@ -1293,6 +1309,7 @@
       { key: "muse", label: "🟣 장아인" },
       { key: "agent3", label: "🐦 버드" },
       { key: "gemini", label: "✨ 제미나이" },
+      { key: "gpt", label: "🤖 지피티" },
     ];
     let taskOwnerIdx = 0;
 
@@ -1404,7 +1421,7 @@
     }
 
     /* Tab 1: 비서실 지시 */
-    const ALL_TARGETS = ["web", "pickle", "agent3", "gemini"];
+    const ALL_TARGETS = ["web", "pickle", "agent3", "gemini", "gpt"];
 
     function renderTargets() {
       document.getElementById("targetMuseBtn").className = selectedTargets.has("web") ? "target-pill active-muse" : "target-pill";
@@ -1413,9 +1430,11 @@
       if (aBtn) aBtn.className = selectedTargets.has("agent3") ? "target-pill active-agent3" : "target-pill";
       const gBtn = document.getElementById("targetGeminiBtn");
       if (gBtn) gBtn.className = selectedTargets.has("gemini") ? "target-pill active-muse" : "target-pill";
+      const pBtn = document.getElementById("targetGptBtn");
+      if (pBtn) pBtn.className = selectedTargets.has("gpt") ? "target-pill active-muse" : "target-pill";
       const allBtn = document.getElementById("targetAllBtn");
       if (allBtn) allBtn.className = selectedTargets.size === ALL_TARGETS.length ? "target-pill active-muse" : "target-pill";
-      const names = { web: "장아인", pickle: "짠지 형", agent3: "버드", gemini: "제미나이" };
+      const names = { web: "장아인", pickle: "짠지 형", agent3: "버드", gemini: "제미나이", gpt: "지피티" };
       const picked = ALL_TARGETS.filter(t => selectedTargets.has(t)).map(t => names[t]);
       const inp = document.getElementById("directiveInput");
       if (inp) inp.placeholder = (picked.length === ALL_TARGETS.length ? "모두" : picked.join(" + ")) + "한테 1회 질문...";
@@ -1451,6 +1470,20 @@
         document.getElementById("geminiKeyStatus").innerText = "키 발급 완료. GitHub Secrets RELAY_GEMINI_KEY에 넣어줘. (복사됨)";
       } catch (e) {
         document.getElementById("geminiKeyStatus").innerText = "발급 실패: " + e.message;
+      } finally { btn.disabled = false; }
+    }
+
+    async function issueGptKey(btn) {
+      if (!confirm("지피티 키를 새로 발급하면 이전 키는 바로 무효가 돼요. 계속할까요?")) return;
+      btn.disabled = true;
+      try {
+        const data = await apiFetch("/api/gpt/key", { method: "POST" });
+        const ta = document.getElementById("gptKeyText");
+        ta.value = data.api_key; ta.style.display = "block";
+        try { await navigator.clipboard.writeText(data.api_key); } catch (e) {}
+        document.getElementById("gptKeyStatus").innerText = "키 발급 완료. GitHub Secrets RELAY_GPT_KEY에 넣어줘. (복사됨)";
+      } catch (e) {
+        document.getElementById("gptKeyStatus").innerText = "발급 실패: " + e.message;
       } finally { btn.disabled = false; }
     }
 
@@ -1626,7 +1659,7 @@
       try {
         const uploaded = await uploadSelectedFiles("directive");
         const message = (text || "첨부파일을 확인해 주세요.") + attachmentLines(uploaded);
-        for (const source of ["web", "pickle", "agent3"].filter(t => selectedTargets.has(t))) {
+        for (const source of ALL_TARGETS.filter(t => selectedTargets.has(t))) {
           await apiFetch("/api/muse-chat/send", {
             method: "POST",
             body: JSON.stringify({ message, source, meeting_turns: 1 })
@@ -1758,7 +1791,7 @@
           if (isDone && !item.acked) toAck.push(item.id);
           const card = document.createElement("div");
           card.className = "directive-card";
-          const who = { pickle: "🟢 피클 AI", agent3: `🟠 ${AGENT3_NAME}` }[item.source] || "🟣 장아인";
+          const who = { pickle: "🟢 피클 AI", agent3: `🟠 ${AGENT3_NAME}`, gemini: "🔵 제미나이", gpt: "🟩 지피티" }[item.source] || "🟣 장아인";
           const stateText = isDone
             ? (item.acked ? "확인됨" : "새 답변")
             : `⏳ ${escapeHtml(item.progress || "대기 중")}`;
@@ -1956,7 +1989,7 @@
             area.appendChild(row);
           } else {
             // 2턴 이후 중계문은 가운데 한 줄 배지로 접기
-            const targetLabel = { pickle: "피클AI", agent3: AGENT3_NAME }[item.source] || "장아인";
+            const targetLabel = { pickle: "피클AI", agent3: AGENT3_NAME, gemini: "제미나이", gpt: "지피티" }[item.source] || "장아인";
             const relay = document.createElement("div");
             relay.className = "relay-badge";
             relay.dataset.id = item.id;
