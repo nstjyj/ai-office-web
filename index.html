@@ -775,6 +775,8 @@
     let directiveTimer = null;
     let roomTimer = null;
     let lastFeedItems = [];
+    let lastFeedSignature = null;
+    let feedCheckInFlight = false;
 
     function getToken() {
       return localStorage.getItem("ai_office_token");
@@ -858,8 +860,8 @@
       pollFeed();
       if (directiveTimer) clearInterval(directiveTimer);
       if (roomTimer) clearInterval(roomTimer);
-      directiveTimer = setInterval(pollDirectives, 25000);
-      roomTimer = setInterval(pollFeed, 28000);
+      directiveTimer = setInterval(pollDirectives, 15000);
+      roomTimer = setInterval(() => pollFeed(), 5000);
     }
 
 
@@ -1333,31 +1335,46 @@
     function clearRoomView() {
       const area = document.getElementById("feedArea");
       area.querySelectorAll("[data-id]").forEach(el => hiddenIds.add(el.dataset.id));
-      pollFeed();
+      pollFeed(true);
     }
 
     function restoreRoomView() {
       hiddenIds.clear();
-      pollFeed();
+      pollFeed(true);
     }
 
     function stripTurn1Prefix(text) {
       return text.replace(/^\[자동 회의 \d+\/\d+\]\s*/, "");
     }
 
-    async function pollFeed() {
+    async function pollFeed(force = false) {
+      if (feedCheckInFlight) return;
+      feedCheckInFlight = true;
       try {
+        // 5초마다 가벼운 서명만 확인하고, 새 글·답변이 있을 때만 전체를 다시 받는다.
+        if (!force && lastFeedSignature) {
+          try {
+            const sig = await apiFetch("/api/agent-chat/feed-signature");
+            if (sig.signature === lastFeedSignature) return;
+          } catch (e) {
+            // 구버전 서버면 전체 피드 확인으로 넘어간다.
+          }
+        }
         const data = await apiFetch("/api/agent-chat/feed");
+        if (data.signature) lastFeedSignature = data.signature;
         const items = (data.items || []).filter(i => !hiddenIds.has(i.id));
         lastFeedItems = items;
         const area = document.getElementById("feedArea");
+        // 읽던 위치를 지키고, 맨 아래 근처일 때만 새 글로 따라 내려간다.
+        const wasNearBottom = area.scrollHeight - area.scrollTop - area.clientHeight < 160;
+        const prevScrollTop = area.scrollTop;
         area.innerHTML = "";
 
         const pendingItems = items.filter(i => i.status === "pending");
         const latestPending = pendingItems[pendingItems.length - 1];
         document.getElementById("roomStatusText").innerText = latestPending
           ? `⏳ ${latestPending.progress || "다음 답변을 기다려요"}`
-          : "✅ 동기화 완료 (28초 주기)";
+          : "✅ 동기화 완료 (5초마다 자동 확인)";
 
         items.forEach(item => {
           const isMeeting = Boolean(item.meeting_id && item.max_turns >= 2);
@@ -1446,11 +1463,21 @@
           }
         });
 
-        area.scrollTop = area.scrollHeight;
+        area.scrollTop = wasNearBottom ? area.scrollHeight : prevScrollTop;
       } catch (e) {
         // handled by apiFetch
+      } finally {
+        feedCheckInFlight = false;
       }
     }
+
+    // 앱으로 돌아오거나 화면을 다시 볼 때 기다리지 않고 바로 확인한다.
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden && getToken()) { pollFeed(); pollDirectives(); }
+    });
+    window.addEventListener("focus", () => {
+      if (getToken()) pollFeed();
+    });
 
     function escapeHtml(str) {
       return String(str)

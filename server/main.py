@@ -1886,6 +1886,19 @@ async def ack_items(
     return {"ok": True, "acked": acked_count}
 
 
+def _feed_items(auth: Dict[str, Any]) -> List[Dict[str, Any]]:
+    with _storage_lock:
+        items = [i for i in _load_items() if _item_room(i) == auth.get("room", MAIN_ROOM)]
+    if auth.get("agent") == "agent3":
+        items = [i for i in items if i.get("source") == "agent3"]
+    return items[-100:]
+
+
+def _feed_signature(items: List[Dict[str, Any]]) -> str:
+    payload = json.dumps(items, ensure_ascii=False, sort_keys=True, default=str)
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
 @app.get("/api/agent-chat/feed")
 async def agent_chat_feed(
     authorization: Optional[str] = Header(default=None),
@@ -1893,11 +1906,20 @@ async def agent_chat_feed(
     agent3_session: Optional[str] = Cookie(default=None),
 ) -> Dict[str, Any]:
     auth = require_auth(authorization, x_api_key, agent3_session)
-    with _storage_lock:
-        items = [i for i in _load_items() if _item_room(i) == auth.get("room", MAIN_ROOM)]
-    if auth.get("agent") == "agent3":
-        items = [i for i in items if i.get("source") == "agent3"]
-    return {"items": items[-100:]}
+    items = _feed_items(auth)
+    return {"items": items, "signature": _feed_signature(items)}
+
+
+@app.get("/api/agent-chat/feed-signature")
+async def agent_chat_feed_signature(
+    authorization: Optional[str] = Header(default=None),
+    x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
+    agent3_session: Optional[str] = Cookie(default=None),
+) -> Dict[str, Any]:
+    """가벼운 변경 확인용. 화면이 5초마다 이것만 확인하고, 바뀔 때만 전체 피드를 받는다."""
+    auth = require_auth(authorization, x_api_key, agent3_session)
+    items = _feed_items(auth)
+    return {"signature": _feed_signature(items), "count": len(items)}
 
 
 # ---------------------------------------------------------------------------

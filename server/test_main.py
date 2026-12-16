@@ -224,6 +224,26 @@ def test_automatic_meeting_alternates_for_four_turns(client):
     assert all(item["status"] == "done" for item in feed)
 
 
+def test_feed_signature_changes_when_post_arrives(client):
+    before = client.get("/api/agent-chat/feed-signature", headers=API_HEADERS)
+    assert before.status_code == 200
+    assert before.json()["count"] == 0
+
+    sent = client.post(
+        "/api/muse-chat/send",
+        headers=session_headers(),
+        json={"message": "새 글 테스트", "source": "web"},
+    )
+    assert sent.status_code == 200
+
+    after = client.get("/api/agent-chat/feed-signature", headers=API_HEADERS).json()
+    assert after["count"] == 1
+    assert after["signature"] != before.json()["signature"]
+
+    feed = client.get("/api/agent-chat/feed", headers=API_HEADERS).json()
+    assert feed["signature"] == after["signature"]
+
+
 def test_upload_and_download_with_session_and_api_key(client):
     upload = client.post(
         "/api/files/upload",
