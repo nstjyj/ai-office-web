@@ -1,7 +1,7 @@
 """오픈라우터 자동 비서 워커: 릴레이에서 openrouter 몫 질문을 가져와 OpenRouter로 답한다.
 필요한 Secrets: OPENROUTER_API_KEY, RELAY_OPENROUTER_KEY. 선택: RELAY_BASE_URL, OPENROUTER_MODEL.
 """
-import json, os, urllib.request
+import json, os, time, urllib.request
 
 BASE = os.environ.get("RELAY_BASE_URL", "https://ai-office-relay-rwd9.onrender.com").rstrip("/")
 RELAY_KEY = os.environ["RELAY_OPENROUTER_KEY"]
