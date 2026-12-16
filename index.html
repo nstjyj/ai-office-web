@@ -838,8 +838,9 @@
     </div>
 
     <div class="tabs">
-      <button class="tab-btn active" onclick="switchTab('directive', this)">비서실 지시</button>
-      <button class="tab-btn" onclick="switchTab('room', this)">에이전트 채팅방</button>
+      <button class="tab-btn active" data-tab="directive" onclick="switchTab('directive', this)">비서실 지시</button>
+      <button class="tab-btn" data-tab="room" onclick="switchTab('room', this)">에이전트 채팅방</button>
+      <button class="tab-btn" data-tab="summary" onclick="switchTab('summary', this)">결과 요약</button>
     </div>
 
     <!-- Tab 1: 비서실 지시 (1회 질문) -->
@@ -922,6 +923,14 @@
           <input type="text" id="roomInput" placeholder="" onkeydown="if(event.key==='Enter') sendRoomMessage()" />
           <button class="send-btn" onclick="sendRoomMessage()">보내기</button>
         </div>
+      </div>
+    </div>
+
+    <!-- Tab 3: 결과 요약 -->
+    <div id="panel-summary" class="tab-panel">
+      <div class="directive-wrap">
+        <div style="font-size:12px;font-weight:800;color:var(--text-sub);margin-bottom:8px">질문별 결과 요약 (최근 순)</div>
+        <div class="directive-list" id="summaryList"></div>
       </div>
     </div>
   </div>
@@ -1205,18 +1214,61 @@
       }
     }
 
+    const TAB_ORDER = ["directive", "room", "summary"];
+    let currentTab = "directive";
+
     function switchTab(name, el) {
-      document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+      currentTab = name;
+      document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === name));
       document.querySelectorAll(".tab-panel").forEach(p => p.classList.remove("active"));
-      el.classList.add("active");
       document.getElementById(`panel-${name}`).classList.add("active");
-      if (name === "directive") pollDirectives();
+      if (name === "directive" || name === "summary") pollDirectives();
       if (name === "room") {
         // 채팅방에 들어오면 최근 글이 먼저 보이게 맨 아래로 간다.
         forceScrollBottom = true;
         pollFeed(true);
         requestAnimationFrame(() => scrollFeedTo("bottom"));
       }
+    }
+
+    /* 좌우 슬라이드로 지시방 ↔ 채팅방 ↔ 결과 요약 이동 */
+    (function initSwipe() {
+      let startX = null, startY = null;
+      document.addEventListener("touchstart", e => {
+        if (e.target.closest("input, textarea, select")) { startX = null; return; }
+        startX = e.touches[0].clientX;
+        startY = e.touches[0].clientY;
+      }, { passive: true });
+      document.addEventListener("touchend", e => {
+        if (startX === null) return;
+        const dx = e.changedTouches[0].clientX - startX;
+        const dy = e.changedTouches[0].clientY - startY;
+        startX = null;
+        if (Math.abs(dx) < 70 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+        const idx = TAB_ORDER.indexOf(currentTab);
+        const next = dx < 0 ? idx + 1 : idx - 1;
+        if (next >= 0 && next < TAB_ORDER.length) switchTab(TAB_ORDER[next]);
+      }, { passive: true });
+    })();
+
+    /* 결과 요약방: 장아인이 올린 요약 글(source=summary)만 최신순으로 */
+    function renderSummary(allItems) {
+      const listEl = document.getElementById("summaryList");
+      if (!listEl) return;
+      const items = allItems.filter(i => i.source === "summary").reverse();
+      listEl.innerHTML = items.length ? "" : '<div class="directive-card">아직 요약이 없어요. 장아인이 중요한 결과를 여기에 정리해 올릴게요.</div>';
+      items.forEach(item => {
+        const card = document.createElement("div");
+        card.className = "directive-card";
+        card.innerHTML = `
+          <div class="directive-meta">
+            <span>🟣 장아인 요약<span class="msg-time">${formatMsgTime(item.created_at)}</span></span>
+          </div>
+          <div class="directive-a">${escapeHtml(item.message)}</div>
+        `;
+        card.appendChild(makeShareRow("AI 비서실 결과 요약", item.message));
+        listEl.appendChild(card);
+      });
     }
 
     /* Tab 1: 비서실 지시 */
@@ -1529,7 +1581,8 @@
       try {
         const data = await apiFetch("/api/agent-chat/feed");
         updateDashboard(data.items || []);
-        const items = (data.items || []).filter(i => !i.meeting_id).reverse();
+        const items = (data.items || []).filter(i => !i.meeting_id && i.source !== "summary").reverse();
+        renderSummary(data.items || []);
         const listEl = document.getElementById("directiveList");
         listEl.innerHTML = "";
         const toAck = [];
@@ -1675,7 +1728,7 @@
         const data = await apiFetch("/api/agent-chat/feed");
         if (data.signature) lastFeedSignature = data.signature;
         updateDashboard(data.items || []);
-        const items = (data.items || []).filter(i => !hiddenIds.has(i.id) && itemMatchesFilter(i));
+        const items = (data.items || []).filter(i => i.source !== "summary" && !hiddenIds.has(i.id) && itemMatchesFilter(i));
         lastFeedItems = items;
         const area = document.getElementById("feedArea");
         // 읽던 위치를 지키고, 맨 아래 근처일 때만 새 글로 따라 내려간다.

@@ -95,7 +95,7 @@ ALLOWED_EXTENSIONS = {
 RATE_LIMIT_PER_MINUTE = 120
 RATE_LIMIT_WINDOW_SECONDS = 60
 
-Source = Literal["web", "agent-room", "pickle", "agent3"]
+Source = Literal["web", "agent-room", "pickle", "agent3", "summary"]
 # 글쓴이 구분: source(누구 몫인지)와 별개로, 누가 쓴 글인지 저장한다.
 # "user"는 로그인 세션으로 쓴 글에만 서버가 붙인다. API 키로는 user를 흉내 낼 수 없다.
 Author = Literal["user", "muse", "pickle", "agent3", "system"]
@@ -1781,6 +1781,12 @@ async def send_message(
         # 버드가 자기 몫(source=agent3)으로 먼저 쓴 글은 공지다.
         # 자기 글에 자기가 답하는 pending이 남지 않게 완료로 둔다.
         if author == "agent3" and item.get("source") == "agent3":
+            item["status"] = "done"
+            item["acked"] = True
+            item["replied_at"] = _now_iso()
+
+        # 결과 요약 글은 답을 기다리는 질문이 아니라 공지다.
+        if item.get("source") == "summary":
             item["status"] = "done"
             item["acked"] = True
             item["replied_at"] = _now_iso()

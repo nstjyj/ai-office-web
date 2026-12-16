@@ -1032,3 +1032,15 @@ def test_pair_code_discarded_after_five_wrong_attempts(client):
 
 def test_pair_code_requires_login_session(client):
     assert client.post("/api/pair/code", headers=API_HEADERS).status_code in (401, 403)
+
+
+def test_summary_post_is_done_notice(client):
+    sent = client.post(
+        "/api/muse-chat/send",
+        headers=API_HEADERS,
+        json={"message": "오늘 결과 요약", "source": "summary"},
+    )
+    assert sent.status_code == 200
+    item = sent.json()["item"]
+    assert item["source"] == "summary"
+    assert item["status"] == "done"
