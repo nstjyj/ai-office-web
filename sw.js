@@ -1,4 +1,4 @@
-/* AI 비서실 웹 푸시 서비스워커 — v2026-12-16-live-dashboard */
+/* AI 비서실 웹 푸시 서비스워커 — v2026-12-16-scroll-jump */
 self.addEventListener("install", (event) => {
   self.skipWaiting();
 });

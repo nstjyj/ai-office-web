@@ -505,6 +505,13 @@
       color: var(--text);
     }
 
+    .feed-wrap {
+      flex: 1;
+      position: relative;
+      display: flex;
+      min-height: 0;
+    }
+
     .feed-area {
       flex: 1;
       overflow-y: auto;
@@ -514,6 +521,29 @@
       gap: 12px;
       background: #EEF2F6;
     }
+
+    .scroll-jump {
+      position: absolute;
+      right: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      z-index: 5;
+    }
+    .scroll-jump.top { top: 12px; }
+    .scroll-jump.bottom { bottom: 12px; }
+    .scroll-jump button {
+      width: 40px; height: 40px;
+      border-radius: 50%;
+      border: 1px solid var(--border);
+      background: rgba(255,255,255,0.94);
+      box-shadow: 0 2px 8px rgba(0,0,0,0.18);
+      font-size: 17px;
+      font-weight: 900;
+      cursor: pointer;
+      color: #0B2E2A;
+    }
+    .scroll-jump button:active { background: #0B2E2A; color: #ECFDF5; }
 
     .msg-row {
       display: flex;
@@ -843,7 +873,11 @@
         </div>
       </div>
 
-      <div class="feed-area" id="feedArea"></div>
+      <div class="feed-wrap">
+        <div class="feed-area" id="feedArea"></div>
+        <div class="scroll-jump top"><button title="맨 위로" onclick="scrollFeedTo('top')">↑</button></div>
+        <div class="scroll-jump bottom"><button title="맨 아래로" onclick="scrollFeedTo('bottom')">↓</button></div>
+      </div>
 
       <div class="composer-wrap">
         <div class="mode-bar">
@@ -1513,6 +1547,11 @@
       } catch (e) {
         alert(e.message);
       }
+    }
+
+    function scrollFeedTo(where) {
+      const area = document.getElementById("feedArea");
+      area.scrollTo({ top: where === "top" ? 0 : area.scrollHeight, behavior: "smooth" });
     }
 
     function clearRoomView() {
