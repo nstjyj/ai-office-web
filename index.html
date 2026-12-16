@@ -212,12 +212,13 @@
     }
     .filter-row {
       display: flex;
-      flex-wrap: wrap;
+      flex-wrap: nowrap;
+      overflow-x: auto;
       gap: 6px;
       padding: 8px 12px 0;
       flex-shrink: 0;
     }
-    .filter-pill { flex: 1 1 22%; white-space: nowrap;
+    .filter-pill { flex: 0 0 auto; white-space: nowrap;
       padding: 5px 12px;
       border-radius: 999px;
       border: 1px solid var(--border);
@@ -862,7 +863,7 @@
         <span>AI 비서실 <span class="live-dot"></span> LIVE <span id="liveClock">--:--:--</span></span>
         <span><span id="dashPending"></span><button class="dash-toggle" id="dashToggle" onclick="toggleDash()">접기 ▲</button></span>
       </div>
-      <div id="dashHeadline">확인 중…</div>
+      <div id="dashHeadline" style="display:none">확인 중…</div>
       <div class="dash-agents">
         <button class="dash-agent muse zero" id="dashMuse" onclick="setFeedFilter('muse')"><span class="count-circle" id="countMuse">0</span><span>장아인</span><span class="remain-count" id="remainMuse"></span></button>
         <button class="dash-agent pickle zero" id="dashPickle" onclick="setFeedFilter('pickle')"><span class="count-circle" id="countPickle">0</span><span>짠지</span><span class="remain-count" id="remainPickle"></span></button>
@@ -871,8 +872,8 @@
         <button class="dash-agent openrouter zero" id="dashOpenrouter" onclick="setFeedFilter('openrouter')"><span class="count-circle" id="countOpenrouter">0</span><span>오픈라우터</span><span class="remain-count" id="remainOpenrouter"></span></button>
         <button class="dash-agent groq zero" id="dashGroq" onclick="setFeedFilter('groq')"><span class="count-circle" id="countGroq">0</span><span>그록</span><span class="remain-count" id="remainGroq"></span></button>
       </div>
-      <div id="dashStatus"></div>
-      <div id="dashFlow"></div>
+      <div id="dashStatus" style="display:none"></div>
+      <div id="dashFlow" style="display:none"></div>
     </div>
 
     <div class="tabs">
