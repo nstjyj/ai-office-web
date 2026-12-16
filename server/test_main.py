@@ -25,6 +25,8 @@ def client(tmp_path, monkeypatch):
     monkeypatch.delenv("RELAY_PICKLE_KEY", raising=False)
     monkeypatch.delenv("FAMILY_ROOMS_JSON", raising=False)
     monkeypatch.delenv("DATABASE_URL", raising=False)
+    for _k in ("GEMINI_API_KEY", "GROQ_API_KEY", "OPENROUTER_API_KEY"):
+        monkeypatch.delenv(_k, raising=False)
     main._kv_cache.clear()
     monkeypatch.setenv("GOOGLE_CLIENT_ID", "test-google-client-id")
     monkeypatch.setenv("ALLOWED_EMAILS", "owner@example.com, second@example.com")
@@ -52,6 +54,7 @@ def test_health(client):
         "gemini_slot": True,
         "openrouter_slot": True,
         "groq_slot": True,
+        "direct_workers": {"gemini": False, "groq": False, "openrouter": False},
     }
 
 
@@ -1107,3 +1110,20 @@ def test_security_headers_and_no_docs(client):
     assert r.headers.get("x-frame-options") == "DENY"
     assert client.get("/docs").status_code == 404
     assert client.get("/openapi.json").status_code == 404
+
+
+def test_direct_worker_answers_immediately(client, monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "test-gemini-key")
+    monkeypatch.setattr(main, "_ask_direct", lambda source, prompt: "직접 답장 완료")
+    monkeypatch.setattr(main, "_maybe_start_direct", lambda item_id: main._run_direct(item_id))
+    health = client.get("/health").json()
+    assert health["direct_workers"]["gemini"] is True
+    sent = client.post("/api/muse-chat/send", headers=API_HEADERS,
+                       json={"message": "테스트", "source": "gemini"})
+    assert sent.status_code == 200
+    item = sent.json()["item"]
+    feed = client.get("/api/agent-chat/feed", headers=API_HEADERS).json()["items"]
+    done = next(i for i in feed if i["id"] == item["id"])
+    assert done["status"] == "done"
+    assert done["reply"] == "직접 답장 완료"
+    assert done["reply_author"] == "gemini"

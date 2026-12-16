@@ -6,7 +6,7 @@ import json, os, sys, time, urllib.request
 BASE = os.environ.get("RELAY_BASE_URL", "https://ai-office-relay-rwd9.onrender.com").rstrip("/")
 RELAY_KEY = os.environ["RELAY_GEMINI_KEY"]
 GEMINI_KEY = os.environ["GEMINI_API_KEY"]
-MODELS = [os.environ.get("GEMINI_MODEL", "gemini-3.8-flash"), "gemini-3.6-flash", "gemini-3.5-flash-lite"]
+MODELS = [os.environ.get("GEMINI_MODEL", "gemini-flash-latest")]
 
 SECURITY_RULES = (
     "[비서실 공통 보안 규칙] "

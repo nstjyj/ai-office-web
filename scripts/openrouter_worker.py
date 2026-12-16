@@ -6,7 +6,7 @@ import json, os, time, urllib.error, urllib.request
 BASE = os.environ.get("RELAY_BASE_URL", "https://ai-office-relay-rwd9.onrender.com").rstrip("/")
 RELAY_KEY = os.environ["RELAY_OPENROUTER_KEY"]
 API_KEY = os.environ["OPENROUTER_API_KEY"]
-MODELS = [os.environ.get("OPENROUTER_MODEL", "google/gemma-4-31b-it:free"), "openrouter/free"]
+MODELS = [os.environ.get("OPENROUTER_MODEL", "google/gemma-4-31b-it:free"), "z-ai/glm-5.3:free", "nvidia/nemotron-3-ultra-550b-a55b:free", "openrouter/free"]
 
 SECURITY_RULES = (
     "[비서실 공통 보안 규칙] "

@@ -1444,6 +1444,9 @@
 
     /* Tab 1: 비서실 지시 */
     const ALL_TARGETS = ["web", "pickle", "agent3", "gemini", "openrouter", "groq"];
+    // 오픈라우터는 무료 일일 한도(50회)를 아끼려고 "모두"에서 제외한다. 필요할 때만 개별 선택.
+    const ALL_TARGETS_NO_OPENROUTER = ALL_TARGETS.filter(t => t !== "openrouter");
+    const isAllNoOpenrouter = () => ALL_TARGETS_NO_OPENROUTER.every(t => selectedTargets.has(t)) && !selectedTargets.has("openrouter");
 
     function renderTargets() {
       document.getElementById("targetMuseBtn").className = selectedTargets.has("web") ? "target-pill active-muse" : "target-pill";
@@ -1457,7 +1460,7 @@
       const qBtn = document.getElementById("targetGroqBtn");
       if (qBtn) qBtn.className = selectedTargets.has("groq") ? "target-pill active-agent3" : "target-pill";
       const allBtn = document.getElementById("targetAllBtn");
-      if (allBtn) allBtn.className = selectedTargets.size === ALL_TARGETS.length ? "target-pill active-muse" : "target-pill";
+      if (allBtn) allBtn.className = isAllNoOpenrouter() ? "target-pill active-muse" : "target-pill";
       const names = { web: "장아인", pickle: "짠지 형", agent3: "버드", gemini: "제미나이", openrouter: "오픈라우터", groq: "그록" };
       const picked = ALL_TARGETS.filter(t => selectedTargets.has(t)).map(t => names[t]);
       const inp = document.getElementById("directiveInput");
@@ -1485,10 +1488,10 @@
     }
 
     function setAllTargets() {
-      // 모두 켜져 있으면 장아인만 남기고, 아니면 전부 켠다.
-      selectedTargets = selectedTargets.size === ALL_TARGETS.length
+      // 모두(오픈라우터 제외)가 켜져 있으면 장아인만 남기고, 아니면 오픈라우터 빼고 전부 켠다.
+      selectedTargets = isAllNoOpenrouter()
         ? new Set(["web"])
-        : new Set(ALL_TARGETS);
+        : new Set(ALL_TARGETS_NO_OPENROUTER);
       renderTargets();
     }
 
