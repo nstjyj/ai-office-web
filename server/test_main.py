@@ -626,7 +626,9 @@ def test_agent3_invite_issue_and_flow(client):
     invite_token = invite_url.split("?t=", 1)[1]
     invite_text = issued["invite_text"]
     assert invite_url in invite_text and "버드" in invite_text
-    assert "비서실 확인해" in invite_text and "자동 확인(폴링)은 안 해도 돼" in invite_text
+    assert "비서실 확인해" in invite_text and "60초마다 자동 확인(폴링)은 안 해도 돼" in invite_text
+    assert "가능하면 10분마다 수신함을 확인" in invite_text
+    assert "가능한 가장 짧은 주기로 해주고, 아예 안 되면 안 된다고 윤제형에게 알려줘" in invite_text
 
     # 저장소에는 평문 토큰이 없고 해시만 있다. status도 토큰/해시를 주지 않는다.
     stored_text = main._agent3_keys_path().read_text(encoding="utf-8")
