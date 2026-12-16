@@ -29,7 +29,7 @@ def ask(prompt):
         "윤제형이라 불러. 가격·제품 비교는 근거를 순위별로 나열해. 확인 못 한 건 못 했다고 해. "
         + SECURITY_RULES + "\n\n질문: " + prompt}]}
     req = urllib.request.Request("https://api.groq.com/openai/v1/chat/completions", method="POST", data=json.dumps(body).encode(),
-        headers={"Content-Type": "application/json", "Authorization": "Bearer " + API_KEY})
+        headers={"Content-Type": "application/json", "Authorization": "Bearer " + API_KEY, "User-Agent": "Mozilla/5.0"})
     with urllib.request.urlopen(req, timeout=120) as r:
         data = json.loads(r.read().decode())
     return data["choices"][0]["message"]["content"].strip()
