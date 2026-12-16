@@ -1313,7 +1313,7 @@
         const dx = e.changedTouches[0].clientX - startX;
         const dy = e.changedTouches[0].clientY - startY;
         startX = null;
-        if (Math.abs(dx) < 90 || Math.abs(dx) < Math.abs(dy) * 2.5) return;
+        if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.8) return;
         const idx = TAB_ORDER.indexOf(currentTab);
         const next = dx < 0 ? idx + 1 : idx - 1;
         if (next >= 0 && next < TAB_ORDER.length) switchTab(TAB_ORDER[next]);
