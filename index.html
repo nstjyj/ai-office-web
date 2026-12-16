@@ -2014,6 +2014,7 @@
           : "✅ 동기화 완료 (3초마다 자동 확인)";
 
         let lastDateKey = "";
+        const seenQuestions = new Set();
         items.forEach(item => {
           const dk = dateKeyOf(item.created_at);
           if (dk && dk !== lastDateKey) {
@@ -2032,7 +2033,10 @@
               : /^\[(?:아인슈타인|아인이|메타\s*뮤즈)\]/.test(rawMessage) ? "muse" : "user");
           const authorMeta = AGENT_META[author] || AGENT_META.user;
 
-          if (!isMeeting || item.turn_index === 1) {
+          const qKey = item.message + "|" + Math.floor(new Date(item.created_at).getTime() / 300000);
+          const isDupQuestion = seenQuestions.has(qKey);
+          seenQuestions.add(qKey);
+          if (!isDupQuestion && (!isMeeting || item.turn_index === 1)) {
             // 1턴은 머리말 떼고 주제 원문만 표시. 글쓴이에 따라 쪽과 이름을 나눈다.
             const cleanText = (isMeeting ? stripTurn1Prefix(item.message) : item.message)
               .replace(/^\[(?:장짠지|피클(?:\s*AI)?|아인슈타인|아인이|메타\s*뮤즈)\]\s*/, "");
