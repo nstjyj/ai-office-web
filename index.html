@@ -1531,9 +1531,27 @@
       await copyText(text, btn);
     }
 
-    function makeShareRow(name, text) {
+    let pendingReplySource = null;
+
+    function replyToPost(name, text, source) {
+      pendingReplySource = source || "web";
+      switchTab("room");
+      const inp = document.getElementById("roomInput");
+      const quote = String(text || "").replace(/\s+/g, " ").slice(0, 60);
+      inp.value = `[${name} 글에 답장: "${quote}${quote.length >= 60 ? "…" : ""}"] `;
+      inp.focus();
+    }
+
+    function makeShareRow(name, text, replySource) {
       const row = document.createElement("div");
       row.className = "share-row";
+      if (replySource) {
+        const replyBtn = document.createElement("button");
+        replyBtn.className = "share-btn";
+        replyBtn.innerText = "↩ 답장";
+        replyBtn.onclick = () => replyToPost(name, text, replySource);
+        row.appendChild(replyBtn);
+      }
       const shareBtn = document.createElement("button");
       shareBtn.className = "share-btn";
       shareBtn.innerText = "🔗 공유";
@@ -1613,7 +1631,7 @@
           const shareBody = isDone && item.reply
             ? `Q. ${item.message}\n\n${shareName}\n${item.reply}`
             : `Q. ${item.message}`;
-          card.appendChild(makeShareRow("AI 비서실", shareBody));
+          card.appendChild(makeShareRow("AI 비서실", shareBody, item.source));
           listEl.appendChild(card);
         });
 
@@ -1682,10 +1700,11 @@
           method: "POST",
           body: JSON.stringify({
             message,
-            source: isMeeting ? "agent-room" : "web",
-            meeting_turns: turns
+            source: pendingReplySource || (isMeeting ? "agent-room" : "web"),
+            meeting_turns: pendingReplySource ? 1 : turns
           })
         });
+        pendingReplySource = null;
         pollFeed();
       } catch (e) {
         alert(e.message);
@@ -1785,7 +1804,7 @@
                 <div class="bubble ${authorMeta.cls}">${formatMessageHtml(cleanText)}</div>
               `;
             }
-            row.appendChild(makeShareRow(authorMeta.name, cleanText));
+            row.appendChild(makeShareRow(authorMeta.name, cleanText, item.source === "summary" ? "web" : item.source));
             area.appendChild(row);
           } else {
             // 2턴 이후 중계문은 가운데 한 줄 배지로 접기
@@ -1833,7 +1852,7 @@
               </div>
               <div class="bubble ${cls}">${formatMessageHtml(item.reply)}</div>
             `;
-            aiRow.appendChild(makeShareRow(nameText, item.reply));
+            aiRow.appendChild(makeShareRow(nameText, item.reply, item.source));
             area.appendChild(aiRow);
           }
         });
