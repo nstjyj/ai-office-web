@@ -968,6 +968,15 @@
             <button class="turn-pill" data-turns="4" onclick="setMeetingTurns(4)">4턴</button>
           </div>
         </div>
+        <div class="target-row" id="roomTargetRow">
+          <button class="target-pill" data-rtarget="web" onclick="setTarget('web')">🟣 장아인</button>
+          <button class="target-pill" data-rtarget="pickle" onclick="setTarget('pickle')">🟢 짠지</button>
+          <button class="target-pill" data-rtarget="agent3" onclick="setTarget('agent3')">🟠 버드</button>
+          <button class="target-pill" data-rtarget="gemini" onclick="setTarget('gemini')">🔵 제미나이</button>
+          <button class="target-pill" data-rtarget="openrouter" onclick="setTarget('openrouter')">⚫ 오픈라우터</button>
+          <button class="target-pill" data-rtarget="groq" onclick="setTarget('groq')">🔴 그록</button>
+          <button class="target-pill" data-rtarget="all" onclick="setAllTargets()">👥 모두</button>
+        </div>
         <div class="mode-guide" id="modeGuide"></div>
         <div class="file-chips" id="roomFileChips"></div>
         <div class="upload-status" id="roomUploadStatus"></div>
@@ -1017,7 +1026,7 @@
     }
     let agent3Invited = false;
 
-    let selectedTargets = new Set(["web"]);
+    let selectedTargets = new Set(JSON.parse(localStorage.getItem("ai_office_targets") || "[\"web\"]"));
     let hiddenIds = new Set();
     let directiveTimer = null;
     let roomTimer = null;
@@ -1478,6 +1487,15 @@
       const picked = ALL_TARGETS.filter(t => selectedTargets.has(t)).map(t => names[t]);
       const inp = document.getElementById("directiveInput");
       if (inp) inp.placeholder = (picked.length === ALL_TARGETS.length ? "모두" : picked.join(" + ")) + "한테 1회 질문...";
+      document.querySelectorAll("[data-rtarget]").forEach(b => {
+        const t = b.dataset.rtarget;
+        b.className = "target-pill" + ((t === "all" ? selectedTargets.size === ALL_TARGETS.length : selectedTargets.has(t)) ? " active-muse" : "");
+      });
+      localStorage.setItem("ai_office_targets", JSON.stringify([...selectedTargets]));
+      const guide = document.getElementById("modeGuide");
+      if (guide && localStorage.getItem("ai_office_meeting") !== "true") {
+        guide.innerText = "💬 1회 질문: " + (picked.length === ALL_TARGETS.length ? "모두" : picked.join(" + ")) + "한테 보냅니다.";
+      }
     }
 
     function setTarget(target) {
