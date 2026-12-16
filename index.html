@@ -1863,7 +1863,7 @@
         const seen = new Map();
         items.forEach(item => {
           if (item.status === "done" && !item.acked) toAck.push(item.id);
-          const key = item.message + "|" + String(item.created_at).slice(0, 16);
+          const key = item.message + "|" + Math.floor(new Date(item.created_at).getTime() / 300000);
           if (seen.has(key)) seen.get(key).push(item);
           else { const g = [item]; seen.set(key, g); groups.push(g); }
         });
