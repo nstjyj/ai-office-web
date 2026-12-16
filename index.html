@@ -534,7 +534,10 @@
     .room-actions {
       display: flex;
       gap: 6px;
+      flex-shrink: 0;
     }
+    #roomStatusText { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+    .mini-btn { white-space: nowrap; }
 
     .mini-btn {
       padding: 4px 10px;
