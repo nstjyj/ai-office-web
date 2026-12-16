@@ -1293,7 +1293,13 @@ def _claim_direct(item_id: str) -> Optional[Dict[str, Any]]:
         if source not in DIRECT_WORKER_ENV or not _env(DIRECT_WORKER_ENV[source]):
             return None
         if item.get("direct_processing"):
-            return None
+            # 서버 재시작 등으로 선점이 남으면 70초 뒤 다시 집을 수 있게 한다.
+            try:
+                claimed_at = datetime.fromisoformat(str(item.get("progress_at") or ""))
+                if (datetime.now(timezone.utc) - claimed_at).total_seconds() < 70:
+                    return None
+            except Exception:
+                return None
         claim = uuid.uuid4().hex
         item["direct_processing"] = claim
         item["progress"] = f"{AGENT_NAMES.get(source, source)} 생각 중"
@@ -1376,7 +1382,7 @@ def _start_direct_pending(room: str) -> int:
     with _storage_lock:
         ids = [str(i.get("id")) for i in _load_items()
                if i.get("status") == "pending" and _item_room(i) == room
-               and i.get("source") in DIRECT_WORKER_ENV and not i.get("direct_processing")]
+               and i.get("source") in DIRECT_WORKER_ENV]
     for item_id in ids:
         _maybe_start_direct(item_id)
     return len(ids)
