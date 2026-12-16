@@ -294,6 +294,11 @@
     }
     .target-pill { min-width: 0; white-space: nowrap; }
     .directive-card, .bubble, .invite-card { max-width: 100%; overflow-wrap: anywhere; word-break: break-word; }
+    .task-check {
+      border: none; background: none; cursor: pointer;
+      font-size: 24px; line-height: 1; padding: 2px;
+      flex-shrink: 0;
+    }
     .tabs { max-width: 100%; }
     .tab-btn { min-width: 0; }
 
@@ -937,7 +942,7 @@
     <!-- Tab 3: 결과 요약 -->
     <div id="panel-summary" class="tab-panel">
       <div class="directive-wrap">
-        <div style="font-size:12px;font-weight:800;color:var(--text-sub);margin-bottom:8px">✅ 할 일 (눌러서 대기 → 진행 중 → 완료)</div>
+        <div style="font-size:12px;font-weight:800;color:var(--text-sub);margin-bottom:8px">✅ 할 일 (⬜ 체크 한 번이면 완료)</div>
         <div class="directive-list" id="taskList" style="margin-bottom:14px"></div>
         <div class="directive-input-row" style="margin-bottom:6px">
           <button class="mini-btn" id="taskOwnerBtn" onclick="cycleTaskOwner()">🙋 윤제형</button>
@@ -1297,37 +1302,62 @@
       } catch (e) { /* 구 서버면 조용히 넘어간다 */ }
     }
 
+    let cachedTasks = [];
+    let showDoneTasks = false;
+
+    async function setTaskStatus(task, next) {
+      // 먼저 화면부터 바꾸고(즉시 반응), 서버에는 뒤에서 저장한다.
+      task.status = next;
+      task.updated_at = new Date().toISOString();
+      renderTasks(cachedTasks);
+      try {
+        await apiFetch(`/api/tasks/${task.id}/status`, { method: "POST", body: JSON.stringify({ status: next }) });
+      } catch (e) { pollTasks(); }
+    }
+
     function renderTasks(tasks) {
+      cachedTasks = tasks;
       const listEl = document.getElementById("taskList");
       if (!listEl) return;
       const order = { doing: 0, todo: 1, done: 2 };
-      const sorted = [...tasks].sort((a, b) => (order[a.status] - order[b.status]) || String(b.updated_at).localeCompare(String(a.updated_at)));
+      const visible = tasks.filter(t => showDoneTasks || t.status !== "done");
+      const sorted = [...visible].sort((a, b) => (order[a.status] - order[b.status]) || String(b.updated_at).localeCompare(String(a.updated_at)));
+      const doneCount = tasks.filter(t => t.status === "done").length;
       listEl.innerHTML = sorted.length ? "" : '<div class="directive-card">할 일이 없어요 🎉</div>';
       sorted.forEach(task => {
         const owner = TASK_OWNERS.find(o => o.key === task.owner) || TASK_OWNERS[0];
-        const icon = { todo: "⬜", doing: "🔄", done: "✅" }[task.status] || "⬜";
-        const label = { todo: "대기", doing: "진행 중", done: "완료" }[task.status] || "대기";
+        const label = { todo: "대기", doing: "🔄 진행 중", done: "완료" }[task.status] || "대기";
         const card = document.createElement("div");
         card.className = "directive-card";
-        card.style.cursor = "pointer";
         if (task.status === "done") card.style.opacity = "0.55";
         const due = task.due_at ? new Date(task.due_at) : null;
         const overdue = due && task.status !== "done" && due.getTime() < Date.now();
         const dueText = due ? `⏰ ${formatMsgTime(task.due_at)}까지${overdue ? " · 지남!" : ""}` : "";
         card.innerHTML = `
-          <div class="directive-meta"><span>${owner.label}</span><span>${label}</span></div>
-          <div class="directive-q" style="${task.status === "done" ? "text-decoration:line-through" : ""}">${icon} ${escapeHtml(task.title)}</div>
+          <div class="directive-meta"><span>${owner.label}</span><button class="mini-btn task-status-btn">${label}</button></div>
+          <div style="display:flex;gap:10px;align-items:flex-start">
+            <button class="task-check" aria-label="완료 체크">${task.status === "done" ? "✅" : "⬜"}</button>
+            <div class="directive-q" style="flex:1;${task.status === "done" ? "text-decoration:line-through" : ""}">${escapeHtml(task.title)}</div>
+          </div>
           ${dueText ? `<div style="font-size:12px;font-weight:800;color:${overdue ? "#DC2626" : "var(--text-sub)"};margin-top:4px">${dueText}</div>` : ""}
         `;
-        card.onclick = async () => {
-          const next = { todo: "doing", doing: "done", done: "todo" }[task.status] || "doing";
-          try {
-            await apiFetch(`/api/tasks/${task.id}/status`, { method: "POST", body: JSON.stringify({ status: next }) });
-            pollTasks();
-          } catch (e) { alert(e.message); }
+        // 체크박스 한 번 = 완료/해제
+        card.querySelector(".task-check").onclick = () => setTaskStatus(task, task.status === "done" ? "todo" : "done");
+        // 상태 버튼 = 대기 ↔ 진행 중
+        card.querySelector(".task-status-btn").onclick = () => {
+          if (task.status === "done") return;
+          setTaskStatus(task, task.status === "doing" ? "todo" : "doing");
         };
         listEl.appendChild(card);
       });
+      if (doneCount > 0) {
+        const toggle = document.createElement("button");
+        toggle.className = "mini-btn";
+        toggle.style.alignSelf = "center";
+        toggle.innerText = showDoneTasks ? "완료 숨기기" : `완료 ${doneCount}개 보기`;
+        toggle.onclick = () => { showDoneTasks = !showDoneTasks; renderTasks(cachedTasks); };
+        listEl.appendChild(toggle);
+      }
     }
 
     async function addTask() {
