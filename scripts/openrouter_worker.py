@@ -6,7 +6,7 @@ import json, os, urllib.request
 BASE = os.environ.get("RELAY_BASE_URL", "https://ai-office-relay-rwd9.onrender.com").rstrip("/")
 RELAY_KEY = os.environ["RELAY_OPENROUTER_KEY"]
 API_KEY = os.environ["OPENROUTER_API_KEY"]
-MODEL = os.environ.get("OPENROUTER_MODEL", "openai/gpt-oss-120b:free")
+MODEL = os.environ.get("OPENROUTER_MODEL", "google/gemma-4-31b-it:free")
 
 SECURITY_RULES = (
     "[비서실 공통 보안 규칙] "
