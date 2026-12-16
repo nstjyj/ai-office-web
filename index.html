@@ -184,6 +184,20 @@
     .dash-agent.agent3 .count-circle { background: var(--agent3-accent); }
     .dash-agent.zero .count-circle { opacity: 0.45; }
     .dash-agent.active { outline: 2px solid #F59E0B; outline-offset: 1px; }
+    #dashBar.collapsed #dashHeadline,
+    #dashBar.collapsed .dash-agents { display: none; }
+    #dashBar.collapsed { padding-bottom: 8px; }
+    .dash-toggle {
+      background: rgba(255,255,255,0.14);
+      border: 1px solid rgba(255,255,255,0.3);
+      color: #ECFDF5;
+      border-radius: 999px;
+      padding: 3px 10px;
+      font-size: 11px;
+      font-weight: 800;
+      cursor: pointer;
+      margin-left: 8px;
+    }
     .filter-row {
       display: flex;
       gap: 6px;
@@ -813,7 +827,7 @@
     <div id="dashBar">
       <div class="dash-top">
         <span>AI 비서실 <span class="live-dot"></span> LIVE <span id="liveClock">--:--:--</span></span>
-        <span id="dashPending"></span>
+        <span><span id="dashPending"></span><button class="dash-toggle" id="dashToggle" onclick="toggleDash()">접기 ▲</button></span>
       </div>
       <div id="dashHeadline">확인 중…</div>
       <div class="dash-agents">
@@ -936,6 +950,17 @@
     let feedCheckInFlight = false;
     let feedFilter = "all";
     let clockTimer = null;
+    let forceScrollBottom = true;
+
+    function applyDashCollapsed(collapsed) {
+      document.getElementById("dashBar").classList.toggle("collapsed", collapsed);
+      document.getElementById("dashToggle").innerText = collapsed ? "펼치기 ▼" : "접기 ▲";
+      localStorage.setItem("ai_office_dash_collapsed", collapsed ? "true" : "false");
+    }
+
+    function toggleDash() {
+      applyDashCollapsed(!document.getElementById("dashBar").classList.contains("collapsed"));
+    }
 
     function agentKeyOfItem(item) {
       return { pickle: "pickle", agent3: "agent3" }[item.source] || "muse";
@@ -1066,6 +1091,7 @@
       document.getElementById("loginGate").style.display = "none";
       document.getElementById("appShell").style.display = "flex";
       document.getElementById("userEmailLabel").innerText = localStorage.getItem("ai_office_email") || "";
+      applyDashCollapsed(localStorage.getItem("ai_office_dash_collapsed") === "true");
       initComposerState();
       initPush();
       refreshAgent3InviteStatus();
@@ -1177,7 +1203,12 @@
       el.classList.add("active");
       document.getElementById(`panel-${name}`).classList.add("active");
       if (name === "directive") pollDirectives();
-      if (name === "room") pollFeed();
+      if (name === "room") {
+        // 채팅방에 들어오면 최근 글이 먼저 보이게 맨 아래로 간다.
+        forceScrollBottom = true;
+        pollFeed(true);
+        requestAnimationFrame(() => scrollFeedTo("bottom"));
+      }
     }
 
     /* Tab 1: 비서실 지시 */
@@ -1695,7 +1726,8 @@
           }
         });
 
-        area.scrollTop = wasNearBottom ? area.scrollHeight : prevScrollTop;
+        area.scrollTop = (forceScrollBottom || wasNearBottom) ? area.scrollHeight : prevScrollTop;
+        forceScrollBottom = false;
       } catch (e) {
         // handled by apiFetch
       } finally {
