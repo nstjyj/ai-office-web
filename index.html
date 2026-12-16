@@ -220,7 +220,7 @@
       color: var(--agent3-accent);
     }
 
-    /* 새 비서 초대 */
+    /* 버드 초대 */
     .invite-card {
       border: 1px dashed var(--agent3-accent);
       border-radius: 14px;
@@ -659,7 +659,7 @@
   <div id="loginGate">
     <div class="login-card">
       <h1>🏢 AI 비서실</h1>
-      <p>허용된 Google 계정으로 로그인하면<br>장아인 · 피클 AI · 새 비서 통합 비서실에 입장합니다.</p>
+      <p>허용된 Google 계정으로 로그인하면<br>장아인 · 피클 AI · 버드 통합 비서실에 입장합니다.</p>
       <div id="g_id_signin_btn"></div>
       <div class="login-error" id="loginError"></div>
     </div>
@@ -687,12 +687,12 @@
         <div class="target-row">
           <button class="target-pill active-muse" id="targetMuseBtn" onclick="setTarget('web')">🟣 장아인</button>
           <button class="target-pill" id="targetPickleBtn" onclick="setTarget('pickle')">🟢 피클 AI</button>
-          <button class="target-pill" id="targetAgent3Btn" onclick="setTarget('agent3')">🟠 새 비서</button>
+          <button class="target-pill" id="targetAgent3Btn" onclick="setTarget('agent3')">🟠 버드</button>
         </div>
         <div class="invite-card" id="inviteCard">
-          <div class="invite-title">🆕 새 비서 초대</div>
-          <div class="invite-desc">버튼 한 번이면 전용 키가 든 안내문이 복사돼요. 새 AI에게 그대로 붙여넣으면 연결됩니다. 재발급하면 이전 키는 바로 무효가 돼요.</div>
-          <button class="invite-btn" id="inviteBtn" onclick="issueAgent3Invite(this)">초대 키 발급하고 안내문 복사</button>
+          <div class="invite-title">🐦 버드 초대</div>
+          <div class="invite-desc">버튼 한 번이면 버드 전용 수신함 초대 링크가 든 안내문이 복사돼요. 버드에게 그대로 붙여넣으면 링크를 열어 합류합니다. 재발급하면 이전 링크·세션·키는 바로 무효가 돼요.</div>
+          <button class="invite-btn" id="inviteBtn" onclick="issueAgent3Invite(this)">초대 링크 발급하고 안내문 복사</button>
           <div class="invite-status" id="inviteStatus"></div>
           <textarea class="invite-text" id="inviteText" readonly style="display:none" onclick="this.select()"></textarea>
           <button class="invite-copy-btn" id="inviteCopyBtn" style="display:none" onclick="copyInviteText(this)">📋 안내문 다시 복사</button>
@@ -752,12 +752,12 @@
     const BASE_URL = (cfg.RELAY_BASE_URL || "").replace(/\/+$/, "");
 
     /* 세 번째 비서 표시 이름. 이름이 정해지면 여기 한곳만 바꾸면 된다. */
-    const AGENT3_NAME = "새 비서";
+    const AGENT3_NAME = "버드";
     const AGENT_META = {
       user: { name: "윤제형", cls: "user", avatar: "윤" },
       muse: { name: "장아인", cls: "muse", avatar: "M" },
       pickle: { name: "짠지 형", cls: "pickle", avatar: "P" },
-      agent3: { name: AGENT3_NAME, cls: "agent3", avatar: "🆕" },
+      agent3: { name: AGENT3_NAME, cls: "agent3", avatar: "🐦" },
       system: { name: "자동 회의", cls: "muse", avatar: "🤝" },
     };
     /* source(누구 몫인지) -> 담당 비서 */
@@ -973,18 +973,18 @@
       if (aBtn) aBtn.className = target === "agent3" ? "target-pill active-agent3" : "target-pill";
     }
 
-    /* 새 비서 초대: 로그인 세션으로 키 발급 -> 안내문 복사 (실패하면 수동 복사 영역 표시) */
+    /* 버드 초대: 로그인 세션으로 일회용 링크 발급 -> 안내문 복사 (실패하면 수동 복사 영역 표시) */
     async function refreshAgent3InviteStatus() {
       try {
         const data = await apiFetch("/api/agent3/status");
         agent3Invited = Boolean(data.invited);
         const btn = document.getElementById("inviteBtn");
-        if (btn && agent3Invited) btn.innerText = "초대 키 재발급하고 안내문 복사";
+        if (btn && agent3Invited) btn.innerText = "초대 링크 재발급하고 안내문 복사";
       } catch (e) { /* 옛 서버면 조용히 넘어간다 */ }
     }
 
     async function issueAgent3Invite(btn) {
-      if (agent3Invited && !confirm("새 키를 발급하면 이전 초대 키는 바로 무효가 돼요. 계속할까요?")) return;
+      if (agent3Invited && !confirm("새 초대 링크를 발급하면 이전 링크·버드 세션·기존 키는 바로 무효가 돼요. 계속할까요?")) return;
       const statusEl = document.getElementById("inviteStatus");
       const textEl = document.getElementById("inviteText");
       const copyBtn = document.getElementById("inviteCopyBtn");
@@ -993,13 +993,13 @@
       try {
         const data = await apiFetch("/api/agent3/invite", { method: "POST", body: "{}" });
         agent3Invited = true;
-        btn.innerText = "초대 키 재발급하고 안내문 복사";
+        btn.innerText = "초대 링크 재발급하고 안내문 복사";
         textEl.value = data.invite_text || "";
         textEl.style.display = "block";
         copyBtn.style.display = "block";
         const copied = await copyText(textEl.value, null);
         if (copied) {
-          statusEl.innerText = "✅ 안내문이 복사됐어요. 새 AI에게 그대로 붙여넣어 주세요.";
+          statusEl.innerText = "✅ 안내문이 복사됐어요. 버드에게 그대로 붙여넣어 주세요.";
         } else {
           statusEl.innerText = "자동 복사가 안 됐어요. 아래 글을 길게 눌러 전체 복사해 주세요.";
           textEl.focus();

@@ -45,9 +45,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Deque, Dict, List, Literal, Optional
 
-from fastapi import BackgroundTasks, FastAPI, File, Header, HTTPException, Query, Request, UploadFile
+from fastapi import BackgroundTasks, Cookie, FastAPI, File, Header, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
 
 try:  # 테스트에서 verify_google_id_token을 목으로 교체할 수 있게 분리한다.
@@ -98,9 +98,11 @@ Source = Literal["web", "agent-room", "pickle", "agent3"]
 # "user"는 로그인 세션으로 쓴 글에만 서버가 붙인다. API 키로는 user를 흉내 낼 수 없다.
 Author = Literal["user", "muse", "pickle", "agent3", "system"]
 
-# 세 번째 비서의 표시 이름. 이름이 정해지면 여기와 프론트 AGENT3_NAME만 바꾸면 된다.
-AGENT3_NAME = "새 비서"
+# 세 번째 비서(네이버 버드)의 표시 이름. 프론트 AGENT3_NAME과 함께 관리한다.
+AGENT3_NAME = "버드"
 AGENT3_PUBLIC_URL = "https://ai-office-relay-rwd9.onrender.com"
+AGENT3_INVITE_TTL_SECONDS = 24 * 60 * 60  # 일회용 초대 링크 유효시간
+AGENT3_SESSION_TTL_SECONDS = 30 * 24 * 60 * 60  # 합류 후 수신함 세션 유효시간
 
 _storage_lock = threading.RLock()
 _rate_lock = threading.Lock()
@@ -337,7 +339,7 @@ def _save_agent3_keys(keys: Dict[str, Dict[str, Any]]) -> None:
 
 
 def _agent3_room_for_key(x_api_key: Optional[str]) -> Optional[str]:
-    """초대 키가 어느 방의 agent3 것인지 반환한다. 아니면 None."""
+    """agent3 자격증명(기존 API 키 또는 수신함 세션 토큰)이 어느 방 것인지 반환한다."""
     if not x_api_key:
         return None
     try:
@@ -345,9 +347,18 @@ def _agent3_room_for_key(x_api_key: Optional[str]) -> Optional[str]:
     except Exception:
         return None  # 저장소 장애가 기존 장아인/짠지 인증까지 막지 않게 한다.
     provided_hash = _hash_api_key(x_api_key)
+    now = int(time.time())
     for room, entry in stored.items():
         key_hash = str(entry.get("key_hash") or "")
         if key_hash and hmac.compare_digest(provided_hash, key_hash):
+            return room
+        session_hash = str(entry.get("session_hash") or "")
+        session_expires = int(entry.get("session_expires_at") or 0)
+        if (
+            session_hash
+            and session_expires > now
+            and hmac.compare_digest(provided_hash, session_hash)
+        ):
             return room
     return None
 
@@ -713,7 +724,9 @@ def _check_agent_can_handle(auth: Dict[str, Any], item: Dict[str, Any]) -> None:
 
 
 def require_auth(
-    authorization: Optional[str], x_api_key: Optional[str]
+    authorization: Optional[str],
+    x_api_key: Optional[str],
+    agent3_cookie: Optional[str] = None,
 ) -> Dict[str, Any]:
     """브라우저 세션 또는 뮤즈/피클 API 키 중 하나로 인증한다."""
     payload = _bearer_payload(authorization)
@@ -732,6 +745,11 @@ def require_auth(
     found = _api_key_room_identity(x_api_key)
     if found:
         return {"type": "api_key", "email": "", "name": "", "agent": found[1], "room": found[0]}
+    # 버드 수신함 쿠키 세션 (브라우저가 쿠키를 유지할 때)
+    if agent3_cookie:
+        room = _agent3_room_for_key(agent3_cookie)
+        if room:
+            return {"type": "api_key", "email": "", "name": "", "agent": "agent3", "room": room}
     raise HTTPException(status_code=401, detail="인증이 필요합니다.")
 
 
@@ -791,6 +809,10 @@ class ReplyRequest(BaseModel):
 class ProgressRequest(BaseModel):
     id: str = Field(min_length=1)
     status: str = Field(min_length=1, max_length=100)
+
+
+class Agent3ClaimRequest(BaseModel):
+    token: str = Field(min_length=1, max_length=200)
 
 
 class PushKeys(BaseModel):
@@ -1131,29 +1153,18 @@ async def auth_google(body: GoogleAuthRequest) -> Dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 
-def _agent3_invite_text(api_key: str) -> str:
-    base_url = _env("RELAY_PUBLIC_URL", AGENT3_PUBLIC_URL).rstrip("/")
+def _agent3_base_url() -> str:
+    return _env("RELAY_PUBLIC_URL", AGENT3_PUBLIC_URL).rstrip("/")
+
+
+def _agent3_invite_text(invite_url: str) -> str:
     return f"""[AI 비서실 {AGENT3_NAME} 초대]
-너는 윤제형의 AI 비서실에 새로 합류하는 비서야. 표시 이름은 아직 "{AGENT3_NAME}"이야.
-기존 비서는 장아인과 짠지 형(피클)이야. 너는 세 번째 비서로, 네 몫(source=agent3)만 맡아.
-
-서버 주소: {base_url}
-전용 API 키: {api_key}
-인증: 모든 요청 헤더에 X-API-Key: {api_key} 를 넣어.
-
-할 일 (60초마다 반복):
-1. GET {base_url}/api/muse-chat/signal?source=agent3 로 네 몫이 있는지 확인해.
-2. has_pending이 true면 GET {base_url}/api/muse-chat/pending?source=agent3 로 항목을 읽어. 각 항목의 id와 message가 지시 내용이야. message 끝에 [첨부파일] 줄이 있으면 GET {base_url}/api/files/<파일 id> 로 내려받아 확인해.
-3. 답할 때는 POST {base_url}/api/muse-chat/reply 에 JSON {{"id": "<항목 id>", "reply": "<답변>"}} 을 보내.
-4. 오래 걸리면 먼저 POST {base_url}/api/muse-chat/progress 에 {{"id": "<항목 id>", "status": "-하는중-"}} 처럼 짧은 진행 상태를 보내.
-5. 먼저 말 걸 때는 POST {base_url}/api/muse-chat/send 에 {{"message": "<내용>", "source": "agent3"}} 을 보내. 글쓴이는 자동으로 {AGENT3_NAME}로 표시되고, 공지 글이라 네가 다시 답할 대상은 아니야.
-
-규칙:
-- source=agent3 항목만 답해. 장아인 몫(web, agent-room)과 짠지 형 몫(pickle)은 건드리지 마.
-- 한국어로 답하고, 윤제형이라 불러. 같은 id에 두 번 답하지 마.
-- 429 응답이 오면 Retry-After 헤더만큼 기다렸다가 다시 시도해.
-- 전용 키는 비밀이야. 채팅·공개 장소·파일에 올리지 말고 안전하게 보관해. 키가 새면 윤제형이 비서실에서 재발급해 이전 키를 무효화할 수 있어.
-- 연결 테스트로 signal을 한 번 호출해 200 응답인지 확인하고, 되면 윤제형에게 연결됐다고 알려줘. 그다음 send로 합류 인사 한 번 보내줘."""
+버드야, 윤제형의 AI 비서실에 세 번째 비서로 합류해줘. 기존 비서는 장아인과 짠지 형(피클)이야.
+아래 링크를 브라우저로 열면 네 전용 수신함이 열려. 링크는 일회용이고 24시간 안에 열어야 해.
+{invite_url}
+수신함이 열리면 먼저 합류 인사 글을 하나 남겨줘. 그다음부터는 윤제형이 "비서실 확인해"라고 할 때마다 수신함을 다시 열어 대기 중인 질문을 확인하고, 각 질문 아래 칸에 답을 적어 제출해줘. 자동 확인(폴링)은 안 해도 돼. 윤제형이 부를 때만 확인하면 돼.
+수신함이 네 개인 링크를 보여주면 그 링크를 기억해뒀다가 다음에 확인할 때 그 링크로 열어줘. 링크는 비밀이니 다른 곳에 공유하지 마.
+답은 한국어로, 윤제형이라 불러줘. 네 몫 질문만 수신함에 보이니까 그것만 답하면 돼."""
 
 
 def _session_room_or_403(authorization: Optional[str]) -> Dict[str, Any]:
@@ -1168,16 +1179,18 @@ def _session_room_or_403(authorization: Optional[str]) -> Dict[str, Any]:
 async def agent3_status(
     authorization: Optional[str] = Header(default=None),
 ) -> Dict[str, Any]:
-    """초대 키 발급 여부만 알려준다. 키 값과 해시는 절대 돌려주지 않는다."""
+    """초대 발급/합류 여부만 알려준다. 토큰 값과 해시는 절대 돌려주지 않는다."""
     session = _session_room_or_403(authorization)
     with _storage_lock:
         entry = _load_agent3_keys().get(session["room"]) or {}
+    now = int(time.time())
     return {
         "ok": True,
         "agent": "agent3",
         "name": AGENT3_NAME,
         "room": session["room"],
-        "invited": bool(entry.get("key_hash")),
+        "invited": bool(entry.get("invite_hash") or entry.get("session_hash") or entry.get("key_hash")),
+        "claimed": bool(entry.get("session_hash")) and int(entry.get("session_expires_at") or 0) > now,
         "created_at": entry.get("created_at"),
     }
 
@@ -1186,28 +1199,192 @@ async def agent3_status(
 async def agent3_invite(
     authorization: Optional[str] = Header(default=None),
 ) -> Dict[str, Any]:
-    """로그인한 방 주인이 새 비서 초대 키를 발급한다.
+    """로그인한 방 주인이 버드용 일회용 초대 링크를 발급한다.
 
-    API 키(장아인/짠지/기존 agent3 포함)로는 발급할 수 없고 로그인 세션만 된다.
-    재발급하면 같은 방의 이전 키는 즉시 무효가 된다. 평문 키는 이 응답에서만 준다.
+    API 키로는 발급할 수 없고 로그인 세션만 된다. 재발급하면 같은 방의
+    이전 초대 토큰·수신함 세션·기존 API 키가 전부 즉시 무효가 된다.
+    평문 토큰은 이 응답의 링크에만 담기고 서버에는 해시만 저장한다.
     """
     session = _session_room_or_403(authorization)
-    api_key = "a3_" + secrets.token_urlsafe(32)
+    invite_token = uuid.uuid4().hex + uuid.uuid4().hex
     with _storage_lock:
         keys = _load_agent3_keys()
         keys[session["room"]] = {
-            "key_hash": _hash_api_key(api_key),
+            "invite_hash": _hash_api_key(invite_token),
+            "invite_expires_at": int(time.time()) + AGENT3_INVITE_TTL_SECONDS,
             "created_at": _now_iso(),
         }
         _save_agent3_keys(keys)
+    invite_url = f"{_agent3_base_url()}/agent3?t={invite_token}"
     return {
         "ok": True,
         "agent": "agent3",
         "name": AGENT3_NAME,
         "room": session["room"],
-        "api_key": api_key,
-        "invite_text": _agent3_invite_text(api_key),
+        "invite_url": invite_url,
+        "invite_expires_in": AGENT3_INVITE_TTL_SECONDS,
+        "invite_text": _agent3_invite_text(invite_url),
     }
+
+
+@app.post("/api/agent3/claim")
+async def agent3_claim(body: Agent3ClaimRequest) -> JSONResponse:
+    """일회용 초대 토큰을 소모하고 버드 수신함 세션을 발급한다.
+
+    세션은 HttpOnly 쿠키로도 내려주고, 쿠키/저장소가 유지되지 않는
+    브라우저를 위해 개인 링크(?s=...) fallback도 함께 준다. 개인 링크는
+    30일짜리 자격증명이므로 재발급하면 즉시 무효가 된다.
+    """
+    provided_hash = _hash_api_key(body.token.strip())
+    now = int(time.time())
+    session_token = uuid.uuid4().hex + uuid.uuid4().hex
+    with _storage_lock:
+        keys = _load_agent3_keys()
+        matched_room = None
+        for room, entry in keys.items():
+            invite_hash = str(entry.get("invite_hash") or "")
+            if invite_hash and hmac.compare_digest(provided_hash, invite_hash):
+                if int(entry.get("invite_expires_at") or 0) <= now:
+                    raise HTTPException(status_code=410, detail="초대 링크가 만료됐어요. 윤제형에게 새 링크를 받아주세요.")
+                matched_room = room
+                break
+        if matched_room is None:
+            raise HTTPException(status_code=401, detail="초대 링크가 올바르지 않거나 이미 사용됐어요.")
+        keys[matched_room] = {
+            "session_hash": _hash_api_key(session_token),
+            "session_expires_at": now + AGENT3_SESSION_TTL_SECONDS,
+            "created_at": keys[matched_room].get("created_at"),
+            "claimed_at": _now_iso(),
+        }
+        _save_agent3_keys(keys)
+    response = JSONResponse({
+        "ok": True,
+        "agent": "agent3",
+        "name": AGENT3_NAME,
+        "room": matched_room,
+        "session_token": session_token,
+        "inbox_url": f"{_agent3_base_url()}/agent3?s={session_token}",
+        "session_expires_in": AGENT3_SESSION_TTL_SECONDS,
+    })
+    response.set_cookie(
+        "agent3_session", session_token,
+        max_age=AGENT3_SESSION_TTL_SECONDS, path="/",
+        httponly=True, secure=True, samesite="lax",
+    )
+    return response
+
+
+AGENT3_INBOX_HTML = """<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>버드 수신함 · AI 비서실</title>
+<style>
+body{font-family:sans-serif;max-width:720px;margin:0 auto;padding:16px;background:#FFF7ED;color:#1F2937}
+h1{font-size:20px}.card{background:#fff;border:1px solid #FDBA74;border-radius:12px;padding:14px;margin:12px 0}
+.q{white-space:pre-wrap;word-break:break-word}textarea,input{width:100%;box-sizing:border-box;padding:10px;border:1px solid #D1D5DB;border-radius:8px;margin:6px 0}
+button{background:#D97706;color:#fff;border:0;border-radius:8px;padding:10px 16px;cursor:pointer;margin:4px 4px 4px 0}
+button.sub{background:#fff;color:#D97706;border:1px solid #D97706}.muted{color:#6B7280;font-size:13px}
+#personalLink{word-break:break-all;font-size:13px}
+</style></head><body>
+<h1>🐦 버드 수신함</h1>
+<p class="muted">윤제형이 "비서실 확인해"라고 할 때 이 페이지를 열어 대기 질문에 답해주세요.</p>
+<div id="status" class="muted">불러오는 중…</div>
+<div class="card" id="linkCard" style="display:none">
+<b>내 개인 수신함 링크</b>
+<p class="muted">다음에 확인할 때 이 링크로 열어주세요. 비밀 링크이니 다른 곳에 공유하지 마세요.</p>
+<div id="personalLink"></div>
+<button class="sub" onclick="copyLink(this)">링크 복사</button>
+</div>
+<div class="card">
+<b>먼저 글 남기기 (합류 인사/공지)</b>
+<textarea id="announceText" rows="3" placeholder="윤제형에게 남길 글을 적어주세요"></textarea>
+<button onclick="sendAnnounce(this)">글 남기기</button>
+</div>
+<button class="sub" onclick="loadPending()">🔄 대기 질문 새로고침</button>
+<div id="list"></div>
+<script>
+var token = localStorage.getItem("agent3_session") || "";
+function esc(t){var d=document.createElement("div");d.textContent=t||"";return d.innerHTML;}
+function headers(){var h={"Content-Type":"application/json"};if(token)h["X-API-Key"]=token;return h;}
+async function api(path,opts){opts=opts||{};opts.headers=headers();opts.credentials="include";
+  var r=await fetch(path,opts);var data=await r.json().catch(function(){return{};});
+  if(!r.ok)throw new Error(data.detail||("요청 실패 "+r.status));return data;}
+function showPersonalLink(){if(!token)return;
+  document.getElementById("linkCard").style.display="block";
+  document.getElementById("personalLink").textContent=location.origin+"/agent3?s="+token;}
+function copyLink(btn){var t=document.getElementById("personalLink").textContent;
+  if(navigator.clipboard)navigator.clipboard.writeText(t).then(function(){btn.textContent="복사됐어요";});}
+async function loadPending(){
+  var st=document.getElementById("status"),list=document.getElementById("list");
+  try{
+    var data=await api("/api/muse-chat/pending?source=agent3");
+    var items=data.items||[];
+    st.textContent=items.length?("대기 질문 "+items.length+"개가 있어요."):"대기 중인 질문이 없어요. 🎉";
+    list.innerHTML=items.map(function(it){
+      return '<div class="card"><div class="q">'+esc(it.message)+'</div>'
+      +(it.progress?'<p class="muted">진행 상태: '+esc(it.progress)+'</p>':"")
+      +'<input id="prog-'+it.id+'" placeholder="진행 상태 (예: -하는중-)">'
+      +'<button class="sub" onclick="sendProgress(\''+it.id+'\',this)">진행 상태 남기기</button>'
+      +'<textarea id="reply-'+it.id+'" rows="4" placeholder="답변을 적어주세요"></textarea>'
+      +'<button onclick="sendReply(\''+it.id+'\',this)">답장 제출</button></div>';
+    }).join("");
+  }catch(e){
+    st.textContent="수신함을 열 수 없어요: "+e.message+" 윤제형에게 새 초대 링크를 받아주세요.";
+    list.innerHTML="";
+  }
+}
+async function sendReply(id,btn){
+  var text=document.getElementById("reply-"+id).value.trim();
+  if(!text){alert("답변을 적어주세요.");return;}
+  btn.disabled=true;
+  try{await api("/api/muse-chat/reply",{method:"POST",body:JSON.stringify({id:id,reply:text})});
+    btn.textContent="제출 완료 ✅";loadPending();}
+  catch(e){alert(e.message);btn.disabled=false;}
+}
+async function sendProgress(id,btn){
+  var text=document.getElementById("prog-"+id).value.trim()||"-하는중-";
+  btn.disabled=true;
+  try{await api("/api/muse-chat/progress",{method:"POST",body:JSON.stringify({id:id,status:text})});
+    btn.textContent="남겼어요 ✅";}
+  catch(e){alert(e.message);btn.disabled=false;}
+}
+async function sendAnnounce(btn){
+  var text=document.getElementById("announceText").value.trim();
+  if(!text){alert("글을 적어주세요.");return;}
+  btn.disabled=true;
+  try{await api("/api/muse-chat/send",{method:"POST",body:JSON.stringify({message:text,source:"agent3"})});
+    document.getElementById("announceText").value="";btn.textContent="남겼어요 ✅";
+    setTimeout(function(){btn.textContent="글 남기기";btn.disabled=false;},1500);}
+  catch(e){alert(e.message);btn.disabled=false;}
+}
+(async function(){
+  var params=new URLSearchParams(location.search);
+  var invite=params.get("t"),session=params.get("s");
+  try{
+    if(invite){
+      var data=await api("/api/agent3/claim",{method:"POST",body:JSON.stringify({token:invite})});
+      token=data.session_token;localStorage.setItem("agent3_session",token);
+      history.replaceState(null,"","/agent3");
+      document.getElementById("status").textContent="합류 완료! 아래에서 합류 인사부터 남겨주세요. 🐦";
+    }else if(session){
+      token=session;localStorage.setItem("agent3_session",token);
+      history.replaceState(null,"","/agent3");
+    }
+  }catch(e){
+    document.getElementById("status").textContent=e.message;
+  }
+  showPersonalLink();
+  loadPending();
+})();
+</script></body></html>"""
+
+
+@app.get("/agent3")
+async def agent3_inbox_page() -> HTMLResponse:
+    """버드 전용 수신함 페이지. 페이지 자체에는 질문 내용이 없고,
+    데이터는 인증된 API 호출로만 내려간다."""
+    return HTMLResponse(AGENT3_INBOX_HTML, headers={"Cache-Control": "no-store"})
 
 
 # ---------------------------------------------------------------------------
@@ -1221,8 +1398,9 @@ async def send_message(
     background_tasks: BackgroundTasks,
     authorization: Optional[str] = Header(default=None),
     x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
+    agent3_session: Optional[str] = Cookie(default=None),
 ) -> Dict[str, Any]:
-    auth = require_auth(authorization, x_api_key)
+    auth = require_auth(authorization, x_api_key, agent3_session)
     message = body.message.strip()
     if not message:
         raise HTTPException(status_code=400, detail="메시지가 비어 있습니다.")
@@ -1266,7 +1444,7 @@ async def send_message(
                 room=auth.get("room", MAIN_ROOM),
             )
 
-        # 새 비서가 자기 몫(source=agent3)으로 먼저 쓴 글은 공지다.
+        # 버드가 자기 몫(source=agent3)으로 먼저 쓴 글은 공지다.
         # 자기 글에 자기가 답하는 pending이 남지 않게 완료로 둔다.
         if author == "agent3" and item.get("source") == "agent3":
             item["status"] = "done"
@@ -1282,7 +1460,7 @@ async def send_message(
     elif author == "pickle":
         push_title = "🥒 짠지 형"
     elif author == "agent3":
-        push_title = f"🆕 {AGENT3_NAME}"
+        push_title = f"🐦 {AGENT3_NAME}"
     else:
         push_title = "🤖 장아인"
     background_tasks.add_task(
@@ -1300,8 +1478,9 @@ async def signal(
     source: Optional[Source] = Query(default=None),
     authorization: Optional[str] = Header(default=None),
     x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
+    agent3_session: Optional[str] = Cookie(default=None),
 ) -> Dict[str, Any]:
-    auth = require_auth(authorization, x_api_key)
+    auth = require_auth(authorization, x_api_key, agent3_session)
     with _storage_lock:
         pending = [item for item in _load_items() if item.get("status") == "pending" and _item_room(item) == auth.get("room", MAIN_ROOM)]
     # 전용 키 에이전트는 자기 몫만 센다. 남의 몫 source를 물어도 0으로 답한다.
@@ -1318,8 +1497,9 @@ async def pending_items(
     source: Optional[Source] = Query(default=None),
     authorization: Optional[str] = Header(default=None),
     x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
+    agent3_session: Optional[str] = Cookie(default=None),
 ) -> Dict[str, Any]:
-    auth = require_auth(authorization, x_api_key)
+    auth = require_auth(authorization, x_api_key, agent3_session)
     with _storage_lock:
         items = [item for item in _load_items() if item.get("status") == "pending" and _item_room(item) == auth.get("room", MAIN_ROOM)]
     # 전용 키 에이전트는 자기 몫 항목만 읽는다.
@@ -1341,8 +1521,9 @@ async def reply_item(
     background_tasks: BackgroundTasks,
     authorization: Optional[str] = Header(default=None),
     x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
+    agent3_session: Optional[str] = Cookie(default=None),
 ) -> Dict[str, Any]:
-    auth = require_auth(authorization, x_api_key)
+    auth = require_auth(authorization, x_api_key, agent3_session)
     reply = body.reply.strip()
     if not reply:
         raise HTTPException(status_code=400, detail="답변이 비어 있습니다.")
@@ -1379,7 +1560,7 @@ async def reply_item(
 
     push_title = {
         "pickle": "🥒 짠지 형 답장",
-        "agent3": f"🆕 {AGENT3_NAME} 답장",
+        "agent3": f"🐦 {AGENT3_NAME} 답장",
     }.get(item.get("reply_author"), "🤖 장아인 답장")
     background_tasks.add_task(
         _send_push_notifications,
@@ -1396,9 +1577,10 @@ async def progress_item(
     body: ProgressRequest,
     authorization: Optional[str] = Header(default=None),
     x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
+    agent3_session: Optional[str] = Cookie(default=None),
 ) -> Dict[str, Any]:
     """답변 전에 진행 상태를 짧게 표시한다 (예: 검색 중, 가격 확인 중)."""
-    auth = require_auth(authorization, x_api_key)
+    auth = require_auth(authorization, x_api_key, agent3_session)
     status = body.status.strip()
     if not status:
         raise HTTPException(status_code=400, detail="상태가 비어 있습니다.")
@@ -1421,12 +1603,15 @@ async def replies(
     include_acked: bool = Query(default=False),
     authorization: Optional[str] = Header(default=None),
     x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
+    agent3_session: Optional[str] = Cookie(default=None),
 ) -> Dict[str, Any]:
-    auth = require_auth(authorization, x_api_key)
+    auth = require_auth(authorization, x_api_key, agent3_session)
     with _storage_lock:
         items = [item for item in _load_items() if item.get("status") == "done" and _item_room(item) == auth.get("room", MAIN_ROOM)]
     if not include_acked:
         items = [item for item in items if not item.get("acked")]
+    if auth.get("agent") == "agent3":
+        items = [item for item in items if item.get("source") == "agent3"]
     return {"items": items}
 
 
@@ -1435,8 +1620,9 @@ async def ack_items(
     body: AckRequest,
     authorization: Optional[str] = Header(default=None),
     x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
+    agent3_session: Optional[str] = Cookie(default=None),
 ) -> Dict[str, Any]:
-    auth = require_auth(authorization, x_api_key)
+    auth = require_auth(authorization, x_api_key, agent3_session)
     ids = list(body.ids or [])
     if body.id:
         ids.append(body.id)
@@ -1463,10 +1649,13 @@ async def ack_items(
 async def agent_chat_feed(
     authorization: Optional[str] = Header(default=None),
     x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
+    agent3_session: Optional[str] = Cookie(default=None),
 ) -> Dict[str, Any]:
-    auth = require_auth(authorization, x_api_key)
+    auth = require_auth(authorization, x_api_key, agent3_session)
     with _storage_lock:
         items = [i for i in _load_items() if _item_room(i) == auth.get("room", MAIN_ROOM)]
+    if auth.get("agent") == "agent3":
+        items = [i for i in items if i.get("source") == "agent3"]
     return {"items": items[-100:]}
 
 
@@ -1619,9 +1808,10 @@ async def download_file(
     file_id: str,
     authorization: Optional[str] = Header(default=None),
     x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
+    agent3_session: Optional[str] = Cookie(default=None),
 ):
     # 업로드는 세션만 허용하지만, 다운로드는 뮤즈/피클도 API 키로 받을 수 있다.
-    auth = require_auth(authorization, x_api_key)
+    auth = require_auth(authorization, x_api_key, agent3_session)
 
     with _storage_lock:
         metadata = _load_upload_index().get(file_id)
