@@ -909,9 +909,10 @@
             <button class="mode-btn" id="btnModeMeeting" onclick="setMeetingMode(true)">🤝 자동 회의</button>
           </div>
           <div class="turns-pills" id="turnsPills">
+            <button class="turn-pill" data-turns="1" onclick="setMeetingTurns(1)">1턴</button>
+            <button class="turn-pill" data-turns="2" onclick="setMeetingTurns(2)">2턴</button>
+            <button class="turn-pill" data-turns="3" onclick="setMeetingTurns(3)">3턴</button>
             <button class="turn-pill" data-turns="4" onclick="setMeetingTurns(4)">4턴</button>
-            <button class="turn-pill" data-turns="6" onclick="setMeetingTurns(6)">6턴</button>
-            <button class="turn-pill" data-turns="8" onclick="setMeetingTurns(8)">8턴</button>
           </div>
         </div>
         <div class="mode-guide" id="modeGuide"></div>
@@ -1649,14 +1650,14 @@
     /* Tab 2: 에이전트 채팅방 */
     function initComposerState() {
       const isMeeting = localStorage.getItem("ai_office_meeting") === "true";
-      const turns = parseInt(localStorage.getItem("ai_office_turns") || "4", 10);
-      applyComposerUI(isMeeting, [4, 6, 8].includes(turns) ? turns : 4);
+      const turns = parseInt(localStorage.getItem("ai_office_turns") || "2", 10);
+      applyComposerUI(isMeeting, [1, 2, 3, 4].includes(turns) ? turns : 2);
     }
 
     function setMeetingMode(isMeeting) {
       localStorage.setItem("ai_office_meeting", isMeeting ? "true" : "false");
-      const turns = parseInt(localStorage.getItem("ai_office_turns") || "4", 10);
-      applyComposerUI(isMeeting, [4, 6, 8].includes(turns) ? turns : 4);
+      const turns = parseInt(localStorage.getItem("ai_office_turns") || "2", 10);
+      applyComposerUI(isMeeting, [1, 2, 3, 4].includes(turns) ? turns : 2);
     }
 
     function setMeetingTurns(turns) {
@@ -1691,7 +1692,7 @@
       inp.value = "";
 
       const isMeeting = localStorage.getItem("ai_office_meeting") === "true";
-      const turns = isMeeting ? parseInt(localStorage.getItem("ai_office_turns") || "4", 10) : 1;
+      const turns = isMeeting ? parseInt(localStorage.getItem("ai_office_turns") || "2", 10) : 1;
 
       try {
         const uploaded = await uploadSelectedFiles("room");
