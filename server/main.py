@@ -48,7 +48,7 @@ from pathlib import Path
 from typing import Any, Deque, Dict, List, Literal, Optional
 from urllib.parse import quote
 
-from fastapi import BackgroundTasks, Cookie, FastAPI, File, Form, Header, HTTPException, Query, Request, UploadFile
+from fastapi import BackgroundTasks, Depends, Cookie, FastAPI, File, Form, Header, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel, Field
@@ -1327,9 +1327,8 @@ async def apple_touch_icon() -> Response:
 
 
 @app.post("/api/wake")
-async def wake_agents(request: Request) -> Dict[str, Any]:
+async def wake_agents(auth: Dict[str, Any] = Depends(require_auth)) -> Dict[str, Any]:
     """긴급 참여: GitHub 워크플로를 즉시 깨운다. GITHUB_TOKEN 환경변수가 필요하다."""
-    auth = _require_auth(request)
     token = _env("GITHUB_TOKEN")
     if not token:
         raise HTTPException(status_code=501, detail="GITHUB_TOKEN이 아직 설정되지 않았어요.")
