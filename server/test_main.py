@@ -50,6 +50,7 @@ def test_health(client):
         "rooms": 1,
         "agent3_invite": True,
         "gemini_slot": True,
+        "gpt_slot": True,
     }
 
 

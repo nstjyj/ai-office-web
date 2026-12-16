@@ -95,10 +95,10 @@ ALLOWED_EXTENSIONS = {
 RATE_LIMIT_PER_MINUTE = 120
 RATE_LIMIT_WINDOW_SECONDS = 60
 
-Source = Literal["web", "agent-room", "pickle", "agent3", "gemini", "summary"]
+Source = Literal["web", "agent-room", "pickle", "agent3", "gemini", "gpt", "summary"]
 # 글쓴이 구분: source(누구 몫인지)와 별개로, 누가 쓴 글인지 저장한다.
 # "user"는 로그인 세션으로 쓴 글에만 서버가 붙인다. API 키로는 user를 흉내 낼 수 없다.
-Author = Literal["user", "muse", "pickle", "agent3", "gemini", "system"]
+Author = Literal["user", "muse", "pickle", "agent3", "gemini", "gpt", "system"]
 
 # 세 번째 비서(네이버 버드)의 표시 이름. 프론트 AGENT3_NAME과 함께 관리한다.
 AGENT3_NAME = "버드"
@@ -454,6 +454,37 @@ def _gemini_room_for_key(x_api_key):
     return None
 
 
+
+def _load_gpt_keys():
+    if _db_enabled():
+        data = _kv_get("gpt_keys")
+        return data if isinstance(data, dict) else {}
+    data = _read_json(_data_dir() / "gpt_keys.json", {})
+    return data if isinstance(data, dict) else {}
+
+
+def _save_gpt_keys(keys):
+    if _db_enabled():
+        _kv_set("gpt_keys", keys)
+    else:
+        _atomic_write_json(_data_dir() / "gpt_keys.json", keys)
+
+
+def _gpt_room_for_key(x_api_key):
+    if not x_api_key:
+        return None
+    try:
+        stored = _load_gpt_keys()
+    except Exception:
+        return None
+    provided = _hash_api_key(x_api_key)
+    for room, entry in stored.items():
+        key_hash = str(entry.get("key_hash") or "")
+        if key_hash and hmac.compare_digest(provided, key_hash):
+            return room
+    return None
+
+
 _vapid_cache: Dict[str, Any] = {}
 
 
@@ -788,6 +819,9 @@ def _api_key_room_identity(x_api_key: Optional[str]):
     gemini_room = _gemini_room_for_key(x_api_key)
     if gemini_room:
         return (gemini_room, "gemini")
+    gpt_room = _gpt_room_for_key(x_api_key)
+    if gpt_room:
+        return (gpt_room, "gpt")
     return None
 
 
@@ -801,8 +835,9 @@ AGENT_SOURCES: Dict[str, set] = {
     "pickle": {"pickle"},
     "agent3": {"agent3"},
     "gemini": {"gemini"},
+    "gpt": {"gpt"},
 }
-AGENT_NAMES = {"muse": "장아인", "pickle": "짠지 형", "agent3": AGENT3_NAME, "gemini": "제미나이"}
+AGENT_NAMES = {"muse": "장아인", "pickle": "짠지 형", "agent3": AGENT3_NAME, "gemini": "제미나이", "gpt": "지피티"}
 
 
 def _check_agent_can_handle(auth: Dict[str, Any], item: Dict[str, Any]) -> None:
@@ -890,7 +925,7 @@ class PairRedeemRequest(BaseModel):
 
 class TaskCreateRequest(BaseModel):
     title: str = Field(min_length=1, max_length=200)
-    owner: Literal["user", "pickle", "muse", "agent3", "gemini"] = "user"
+    owner: Literal["user", "pickle", "muse", "agent3", "gemini", "gpt"] = "user"
     due_at: Optional[str] = Field(default=None, max_length=40)
 
 
@@ -904,7 +939,7 @@ class SendRequest(BaseModel):
     meeting_turns: int = Field(default=1, ge=1, le=10)
     # API 키로 보낼 때만 쓰는 글쓴이 선언 (muse/pickle/agent3). 로그인 세션이면 무시하고
     # 서버가 "user"로 고정한다. 공유 키라 muse/pickle 구분은 선언을 믿는 수준이다.
-    author: Optional[Literal["muse", "pickle", "agent3", "gemini"]] = None
+    author: Optional[Literal["muse", "pickle", "agent3", "gemini", "gpt"]] = None
 
 
 class ReplyRequest(BaseModel):
@@ -975,7 +1010,7 @@ async def rate_limit_middleware(request: Request, call_next):
         client_ip = request.client.host if request.client else "unknown"
 
     # 인증/키 발급 경로는 더 엄격하게 (분당 10회)
-    strict_paths = ("/api/auth/", "/api/pair/", "/api/agent3/claim", "/api/gemini/key")
+    strict_paths = ("/api/auth/", "/api/pair/", "/api/agent3/claim", "/api/gemini/key", "/api/gpt/key")
     limit = 10 if request.url.path.startswith(strict_paths) else RATE_LIMIT_PER_MINUTE
     bucket_key = client_ip + (":auth" if limit == 10 else "")
     now = time.monotonic()
@@ -1245,6 +1280,7 @@ async def health() -> Dict[str, Any]:
         "rooms": 1 + len(_family_rooms()),
         "agent3_invite": True,
         "gemini_slot": True,
+        "gpt_slot": True,
     }
 
 
@@ -1492,6 +1528,28 @@ async def gemini_key(    authorization: Optional[str] = Header(default=None),) -
     return {"ok": True, "agent": "gemini", "name": "제미나이", "room": session["room"],
             "api_key": api_key,
             "setup_text": "GitHub 저장소 Settings > Secrets and variables > Actions에 RELAY_GEMINI_KEY 이름으로 이 키를, GEMINI_API_KEY 이름으로 Gemini API 키를 넣어줘."}
+
+
+
+@app.get("/api/gpt/status")
+async def gpt_status(    authorization: Optional[str] = Header(default=None),) -> Dict[str, Any]:
+    session = _session_room_or_403(authorization)
+    with _storage_lock:
+        entry = _load_gpt_keys().get(session["room"]) or {}
+    return {"ok": True, "agent": "gpt", "name": "지피티", "room": session["room"],
+            "issued": bool(entry.get("key_hash")), "created_at": entry.get("created_at")}
+
+
+@app.post("/api/gpt/key")
+async def gpt_key(    authorization: Optional[str] = Header(default=None),) -> Dict[str, Any]:
+    """로그인한 방 주인이 지피티 워커용 전용 키 발급. 재발급 시 이전 키 무효, 해시만 저장."""
+    session = _session_room_or_403(authorization)
+    api_key = secrets.token_urlsafe(32)
+    with _storage_lock:
+        keys = _load_gpt_keys()
+        keys[session["room"]] = {"key_hash": _hash_api_key(api_key), "created_at": _now_iso()}
+        _save_gpt_keys(keys)
+    return {"ok": True, "agent": "gpt", "name": "지피티", "room": session["room"], "api_key": api_key}
 
 
 def _claim_agent3_invite(token: str) -> tuple:
@@ -2053,13 +2111,13 @@ async def reply_item(
         item["status"] = "done"
         item["progress"] = None
         item["reply"] = reply
-        if agent in {"muse", "pickle", "agent3", "gemini"}:
+        if agent in {"muse", "pickle", "agent3", "gemini", "gpt"}:
             item["reply_author"] = agent
         elif auth.get("type") == "session":
             item["reply_author"] = "user"
         else:
             item["reply_author"] = (
-                item.get("source") if item.get("source") in {"pickle", "agent3", "gemini"} else "muse"
+                item.get("source") if item.get("source") in {"pickle", "agent3", "gemini", "gpt"} else "muse"
             )
         item["replied_at"] = _now_iso()
 
@@ -2072,6 +2130,7 @@ async def reply_item(
         "pickle": "🥒 짠지 형 답장",
         "agent3": f"🐦 {AGENT3_NAME} 답장",
         "gemini": "✨ 제미나이 답장",
+        "gpt": "🤖 지피티 답장",
     }.get(item.get("reply_author"), "🤖 장아인 답장")
     if item.get("reply_author") == "agent3":
         _record_agent3_last_sent(_item_room(item), reply)
