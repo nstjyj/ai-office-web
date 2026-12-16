@@ -211,11 +211,12 @@
     }
     .filter-row {
       display: flex;
+      flex-wrap: wrap;
       gap: 6px;
       padding: 8px 12px 0;
       flex-shrink: 0;
     }
-    .filter-pill {
+    .filter-pill { flex: 1 1 22%; white-space: nowrap;
       padding: 5px 12px;
       border-radius: 999px;
       border: 1px solid var(--border);
@@ -994,9 +995,9 @@
     /* 세 번째 비서 표시 이름. 이름이 정해지면 여기 한곳만 바꾸면 된다. */
     const AGENT3_NAME = "버드";
     const AGENT_META = {
-      user: { name: "윤제형", cls: "user", avatar: "윤" },
-      muse: { name: "장아인", cls: "muse", avatar: "M" },
-      pickle: { name: "짠지 형", cls: "pickle", avatar: "P" },
+      user: { name: "윤제형", cls: "user", avatar: "👑" },
+      muse: { name: "장아인", cls: "muse", avatar: "🧠" },
+      pickle: { name: "짠지 형", cls: "pickle", avatar: "🥒" },
       agent3: { name: AGENT3_NAME, cls: "agent3", avatar: "🐦" },
       gemini: { name: "제미나이", cls: "gemini", avatar: "✨" },
       gpt: { name: "지피티", cls: "gpt", avatar: "🤖" },
