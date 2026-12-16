@@ -1713,7 +1713,7 @@
       try {
         const uploaded = await uploadSelectedFiles("directive");
         const message = (text || "첨부파일을 확인해 주세요.") + attachmentLines(uploaded);
-        for (const source of ["web", "pickle", "agent3"].filter(t => selectedTargets.has(t))) {
+        for (const source of ALL_TARGETS.filter(t => selectedTargets.has(t))) {
           await apiFetch("/api/muse-chat/send", {
             method: "POST",
             body: JSON.stringify({ message, source, meeting_turns: 1 })
@@ -1931,14 +1931,23 @@
       try {
         const uploaded = await uploadSelectedFiles("room");
         const message = (text || "첨부파일을 확인해 주세요.") + attachmentLines(uploaded);
-        await apiFetch("/api/muse-chat/send", {
-          method: "POST",
-          body: JSON.stringify({
-            message,
-            source: pendingReplySource || (isMeeting ? "agent-room" : "web"),
-            meeting_turns: pendingReplySource ? 1 : turns
-          })
-        });
+        if (pendingReplySource || isMeeting) {
+          await apiFetch("/api/muse-chat/send", {
+            method: "POST",
+            body: JSON.stringify({
+              message,
+              source: pendingReplySource || "agent-room",
+              meeting_turns: pendingReplySource ? 1 : turns
+            })
+          });
+        } else {
+          for (const source of ALL_TARGETS.filter(t => selectedTargets.has(t))) {
+            await apiFetch("/api/muse-chat/send", {
+              method: "POST",
+              body: JSON.stringify({ message, source, meeting_turns: 1 })
+            });
+          }
+        }
         pendingReplySource = null;
         pollFeed();
       } catch (e) {
