@@ -120,6 +120,92 @@
       font-weight: 800;
     }
 
+    /* 라이브 대시보드 바 */
+    #dashBar {
+      background: #0B2E2A;
+      color: #ECFDF5;
+      padding: 10px 14px 12px;
+      flex-shrink: 0;
+    }
+    .dash-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      opacity: 0.95;
+    }
+    .live-dot {
+      display: inline-block;
+      width: 7px; height: 7px;
+      border-radius: 50%;
+      background: #34D399;
+      margin: 0 2px;
+      animation: livePulse 1.6s ease-in-out infinite;
+    }
+    @keyframes livePulse { 0%,100% { opacity: 1; } 50% { opacity: 0.35; } }
+    #dashHeadline {
+      font-size: 21px;
+      font-weight: 900;
+      margin: 4px 0 10px;
+    }
+    .dash-agents {
+      display: flex;
+      gap: 14px;
+    }
+    .dash-agent {
+      background: none;
+      border: none;
+      color: #ECFDF5;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 3px;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px;
+      border-radius: 12px;
+    }
+    .dash-agent .count-circle {
+      width: 38px; height: 38px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 16px;
+      font-weight: 900;
+      color: #FFFFFF;
+      border: 2px solid rgba(255,255,255,0.25);
+    }
+    .dash-agent.muse .count-circle { background: var(--muse-accent); }
+    .dash-agent.pickle .count-circle { background: var(--pickle-accent); }
+    .dash-agent.agent3 .count-circle { background: var(--agent3-accent); }
+    .dash-agent.zero .count-circle { opacity: 0.45; }
+    .dash-agent.active { outline: 2px solid #F59E0B; outline-offset: 1px; }
+    .filter-row {
+      display: flex;
+      gap: 6px;
+      padding: 8px 12px 0;
+      flex-shrink: 0;
+    }
+    .filter-pill {
+      padding: 5px 12px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      color: var(--text-sub);
+    }
+    .filter-pill.active {
+      background: #0B2E2A;
+      color: #ECFDF5;
+      border-color: #0B2E2A;
+    }
+
     .user-area {
       display: flex;
       align-items: center;
@@ -694,6 +780,19 @@
       </div>
     </header>
 
+    <div id="dashBar">
+      <div class="dash-top">
+        <span>AI 비서실 <span class="live-dot"></span> LIVE <span id="liveClock">--:--:--</span></span>
+        <span id="dashPending"></span>
+      </div>
+      <div id="dashHeadline">확인 중…</div>
+      <div class="dash-agents">
+        <button class="dash-agent muse zero" id="dashMuse" onclick="setFeedFilter('muse')"><span class="count-circle" id="countMuse">0</span><span>장아인</span></button>
+        <button class="dash-agent pickle zero" id="dashPickle" onclick="setFeedFilter('pickle')"><span class="count-circle" id="countPickle">0</span><span>짠지</span></button>
+        <button class="dash-agent agent3 zero" id="dashAgent3" onclick="setFeedFilter('agent3')"><span class="count-circle" id="countAgent3">0</span><span>버드</span></button>
+      </div>
+    </div>
+
     <div class="tabs">
       <button class="tab-btn active" onclick="switchTab('directive', this)">비서실 지시</button>
       <button class="tab-btn" onclick="switchTab('room', this)">에이전트 채팅방</button>
@@ -729,6 +828,12 @@
 
     <!-- Tab 2: 에이전트 채팅방 (3인 대화 + 자동 회의) -->
     <div id="panel-room" class="tab-panel">
+      <div class="filter-row">
+        <button class="filter-pill active" data-filter="all" onclick="setFeedFilter('all')">전체</button>
+        <button class="filter-pill" data-filter="muse" onclick="setFeedFilter('muse')">장아인</button>
+        <button class="filter-pill" data-filter="pickle" onclick="setFeedFilter('pickle')">짠지</button>
+        <button class="filter-pill" data-filter="agent3" onclick="setFeedFilter('agent3')">버드</button>
+      </div>
       <div class="room-toolbar">
         <span id="roomStatusText">연결됨</span>
         <div class="room-actions">
@@ -795,6 +900,62 @@
     let lastFeedItems = [];
     let lastFeedSignature = null;
     let feedCheckInFlight = false;
+    let feedFilter = "all";
+    let clockTimer = null;
+
+    function agentKeyOfItem(item) {
+      return { pickle: "pickle", agent3: "agent3" }[item.source] || "muse";
+    }
+
+    function updateDashboard(items) {
+      const counts = { muse: 0, pickle: 0, agent3: 0 };
+      (items || []).forEach(i => {
+        if (i.status === "pending") counts[agentKeyOfItem(i)] += 1;
+      });
+      const total = counts.muse + counts.pickle + counts.agent3;
+      const agentsWaiting = Object.values(counts).filter(c => c > 0).length;
+      document.getElementById("dashHeadline").innerText = total
+        ? `${agentsWaiting}명이 답할 차례`
+        : "모두 답 완료 🎉";
+      document.getElementById("dashPending").innerText = total ? `PENDING ${total}` : "";
+      [["Muse", counts.muse], ["Pickle", counts.pickle], ["Agent3", counts.agent3]].forEach(([name, c]) => {
+        document.getElementById(`count${name}`).innerText = c;
+        document.getElementById(`dash${name}`).classList.toggle("zero", c === 0);
+      });
+    }
+
+    function tickClock() {
+      const el = document.getElementById("liveClock");
+      if (!el) return;
+      el.innerText = new Intl.DateTimeFormat("ko-KR", {
+        timeZone: "Asia/Seoul", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false
+      }).format(new Date());
+    }
+
+    function setFeedFilter(filter) {
+      feedFilter = (feedFilter === filter && filter !== "all") ? "all" : filter;
+      document.querySelectorAll(".filter-pill").forEach(p =>
+        p.classList.toggle("active", p.dataset.filter === feedFilter));
+      [["dashMuse", "muse"], ["dashPickle", "pickle"], ["dashAgent3", "agent3"]].forEach(([id, key]) =>
+        document.getElementById(id).classList.toggle("active", feedFilter === key));
+      const roomBtn = document.querySelectorAll(".tab-btn")[1];
+      if (roomBtn && !document.getElementById("panel-room").classList.contains("active")) {
+        switchTab("room", roomBtn);
+      } else {
+        pollFeed(true);
+      }
+    }
+
+    function itemMatchesFilter(item) {
+      if (feedFilter === "all") return true;
+      const raw = String(item.message || "");
+      const author = item.author
+        || (/^\[(?:장짠지|피클(?:\s*AI)?)\]/.test(raw) ? "pickle"
+          : /^\[(?:아인슈타인|아인이|메타\s*뮤즈)\]/.test(raw) ? "muse" : "user");
+      return author === feedFilter
+        || agentKeyOfItem(item) === feedFilter
+        || item.reply_author === feedFilter;
+    }
 
     function getToken() {
       return localStorage.getItem("ai_office_token");
@@ -880,6 +1041,9 @@
       if (roomTimer) clearInterval(roomTimer);
       directiveTimer = setInterval(pollDirectives, 15000);
       roomTimer = setInterval(() => pollFeed(), 3000);
+      tickClock();
+      if (clockTimer) clearInterval(clockTimer);
+      clockTimer = setInterval(tickClock, 1000);
     }
 
 
@@ -1240,6 +1404,7 @@
     async function pollDirectives() {
       try {
         const data = await apiFetch("/api/agent-chat/feed");
+        updateDashboard(data.items || []);
         const items = (data.items || []).filter(i => !i.meeting_id).reverse();
         const listEl = document.getElementById("directiveList");
         listEl.innerHTML = "";
@@ -1380,7 +1545,8 @@
         }
         const data = await apiFetch("/api/agent-chat/feed");
         if (data.signature) lastFeedSignature = data.signature;
-        const items = (data.items || []).filter(i => !hiddenIds.has(i.id));
+        updateDashboard(data.items || []);
+        const items = (data.items || []).filter(i => !hiddenIds.has(i.id) && itemMatchesFilter(i));
         lastFeedItems = items;
         const area = document.getElementById("feedArea");
         // 읽던 위치를 지키고, 맨 아래 근처일 때만 새 글로 따라 내려간다.
