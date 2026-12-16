@@ -1,7 +1,7 @@
 """그록 자동 비서 워커: 릴레이에서 groq 몫 질문을 가져와 Groq 무료 티어로 답한다.
 필요한 Secrets: GROQ_API_KEY, RELAY_GROQ_KEY. 선택: RELAY_BASE_URL, GROQ_MODEL.
 """
-import json, os, time, urllib.error, urllib.request
+import json, os, subprocess, time, urllib.error, urllib.request
 
 BASE = os.environ.get("RELAY_BASE_URL", "https://ai-office-relay-rwd9.onrender.com").rstrip("/")
 RELAY_KEY = os.environ["RELAY_GROQ_KEY"]
@@ -28,14 +28,44 @@ def _ask(model, prompt):
         "너는 윤제형의 AI 비서실 비서 '그록'야. 한국어로 간결하게 답해. "
         "윤제형이라 불러. 가격·제품 비교는 근거를 순위별로 나열해. 확인 못 한 건 못 했다고 해. "
         + SECURITY_RULES + "\n\n질문: " + prompt}]}
+    ua = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
     req = urllib.request.Request("https://api.groq.com/openai/v1/chat/completions", method="POST", data=json.dumps(body).encode(),
-        headers={"Content-Type": "application/json", "User-Agent": "Mozilla/5.0", "Authorization": "Bearer " + API_KEY})
+        headers={"Content-Type": "application/json", "Accept": "application/json", "User-Agent": ua, "Authorization": "Bearer " + API_KEY})
     try:
         with urllib.request.urlopen(req, timeout=90) as r:
             data = json.loads(r.read().decode())
     except urllib.error.HTTPError as e:
         detail = e.read().decode(errors="replace")[:300]
-        raise RuntimeError(f"HTTP {e.code} model={model} {detail}") from e
+        if e.code != 403:
+            raise RuntimeError(f"HTTP {e.code} model={model} {detail}") from e
+        # Cloudflare 1010 차단이면 curl로 한 번 더 시도한다 (키가 argv에 남지 않게 설정은 stdin으로).
+        print("urllib 403, curl로 재시도", model, detail[:80])
+        config = (
+            'url = "https://api.groq.com/openai/v1/chat/completions"\n'
+            'request = "POST"\n'
+            'header = "Content-Type: application/json"\n'
+            'header = "Accept: application/json"\n'
+            f'header = "User-Agent: {ua}"\n'
+            f'header = "Authorization: Bearer {API_KEY}"\n'
+        )
+        import tempfile
+        with tempfile.NamedTemporaryFile("wb", suffix=".json", delete=False) as tf:
+            tf.write(json.dumps(body).encode())
+            body_path = tf.name
+        try:
+            proc = subprocess.run(
+                ["curl", "-sS", "--max-time", "90", "-K", "-",
+                 "--data-binary", "@" + body_path, "-w", "\n%{http_code}"],
+                input=config.encode(), capture_output=True, timeout=100)
+        finally:
+            os.unlink(body_path)
+        out = proc.stdout.decode(errors="replace")
+        text, _, code = out.rpartition("\n")
+        if proc.returncode != 0 or code.strip() != "200":
+            raise RuntimeError(
+                f"HTTP {code.strip() or proc.returncode} model={model} "
+                f"{(text or proc.stderr.decode(errors='replace'))[:300]}") from e
+        data = json.loads(text)
     return data["choices"][0]["message"]["content"].strip()
 
 def ask(prompt):
