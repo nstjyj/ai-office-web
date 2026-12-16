@@ -1863,7 +1863,7 @@
           if (isDone && !item.acked) toAck.push(item.id);
           const card = document.createElement("div");
           card.className = "directive-card";
-          const who = { pickle: "🟢 피클 AI", agent3: `🟠 ${AGENT3_NAME}` }[item.source] || "🟣 장아인";
+          const who = { pickle: "🟢 피클 AI", agent3: `🟠 ${AGENT3_NAME}`, gemini: "🔵 제미나이", openrouter: "⚫ 오픈라우터", groq: "🔴 그록" }[item.source] || "🟣 장아인";
           const stateText = isDone
             ? (item.acked ? "확인됨" : "새 답변")
             : `⏳ ${escapeHtml(item.progress || "대기 중")}`;
