@@ -2196,6 +2196,13 @@
       navigator.serviceWorker.register("./sw.js")
         .then((registration) => registration.update())
         .catch(() => {});
+      fetch("./sw.js", { cache: "no-store" }).then(r => r.text()).then(t => {
+        const v = (t.match(/v[0-9a-z-]+/) || [])[0];
+        if (v && localStorage.getItem("ai_office_ver") !== v) {
+          localStorage.setItem("ai_office_ver", v);
+          if (!swReloaded) { swReloaded = true; window.location.reload(); }
+        }
+      }).catch(() => {});
     }
 
     window.onload = function () {

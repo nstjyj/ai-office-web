@@ -1,4 +1,4 @@
-/* AI 비서실 웹 푸시 서비스워커 — v2026-12-16-feed-group2 */
+/* AI 비서실 웹 푸시 서비스워커 — v2026-12-16-auto-refresh */
 self.addEventListener("install", (event) => {
   self.skipWaiting();
 });
