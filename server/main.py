@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import html as html_lib
 import hmac
 import json
 import os
@@ -44,10 +45,11 @@ from collections import defaultdict, deque
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Deque, Dict, List, Literal, Optional
+from urllib.parse import quote
 
-from fastapi import BackgroundTasks, Cookie, FastAPI, File, Header, HTTPException, Query, Request, UploadFile
+from fastapi import BackgroundTasks, Cookie, FastAPI, File, Form, Header, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel, Field
 
 try:  # 테스트에서 verify_google_id_token을 목으로 교체할 수 있게 분리한다.
@@ -1162,7 +1164,7 @@ def _agent3_invite_text(invite_url: str) -> str:
 버드야, 윤제형의 AI 비서실에 세 번째 비서로 합류해줘. 기존 비서는 장아인과 짠지 형(피클)이야.
 아래 링크를 브라우저로 열면 네 전용 수신함이 열려. 링크는 일회용이고 24시간 안에 열어야 해.
 {invite_url}
-수신함이 열리면 먼저 합류 인사 글을 하나 남겨줘. 그다음부터는 윤제형이 "비서실 확인해"라고 할 때마다 수신함을 다시 열어 대기 중인 질문을 확인하고, 각 질문 아래 칸에 답을 적어 제출해줘. 60초마다 자동 확인(폴링)은 안 해도 돼. 대신 예약/주기 확인 기능이 있으면 가능하면 10분마다 수신함을 확인해서 대기 질문에 답해줘. 그 주기 확인이 안 되면 가능한 가장 짧은 주기로 해주고, 아예 안 되면 안 된다고 윤제형에게 알려줘. 그 외에는 윤제형이 부를 때 확인하면 돼.
+수신함이 열리면 먼저 합류 인사 글을 하나 남겨줘. 제출 후 화면 위쪽에 "✅ 전송 완료"가 보이면 확실히 전송된 거야. 그 문구가 안 보이면 전송이 안 된 거니 다시 제출해줘. 그다음부터는 윤제형이 "비서실 확인해"라고 할 때마다 수신함을 다시 열어 대기 중인 질문을 확인하고, 각 질문 아래 칸에 답을 적어 제출해줘. 60초마다 자동 확인(폴링)은 안 해도 돼. 대신 예약/주기 확인 기능이 있으면 가능하면 10분마다 수신함을 확인해서 대기 질문에 답해줘. 그 주기 확인이 안 되면 가능한 가장 짧은 주기로 해주고, 아예 안 되면 안 된다고 윤제형에게 알려줘. 그 외에는 윤제형이 부를 때 확인하면 돼.
 수신함이 네 개인 링크를 보여주면 그 링크를 기억해뒀다가 다음에 확인할 때 그 링크로 열어줘. 링크는 비밀이니 다른 곳에 공유하지 마.
 답은 한국어로, 윤제형이라 불러줘. 네 몫 질문만 수신함에 보이니까 그것만 답하면 돼."""
 
@@ -1227,17 +1229,11 @@ async def agent3_invite(
     }
 
 
-@app.post("/api/agent3/claim")
-async def agent3_claim(body: Agent3ClaimRequest) -> JSONResponse:
-    """일회용 초대 토큰을 소모하고 버드 수신함 세션을 발급한다.
-
-    세션은 HttpOnly 쿠키로도 내려주고, 쿠키/저장소가 유지되지 않는
-    브라우저를 위해 개인 링크(?s=...) fallback도 함께 준다. 개인 링크는
-    30일짜리 자격증명이므로 재발급하면 즉시 무효가 된다.
-    """
-    provided_hash = _hash_api_key(body.token.strip())
+def _claim_agent3_invite(token: str) -> tuple:
+    """일회용 초대 토큰을 소모하고 (방, 세션 토큰)을 돌려준다."""
+    provided_hash = _hash_api_key((token or "").strip())
     now = int(time.time())
-    session_token = uuid.uuid4().hex + uuid.uuid4().hex
+    session_token = secrets.token_urlsafe(32)
     with _storage_lock:
         keys = _load_agent3_keys()
         matched_room = None
@@ -1257,6 +1253,26 @@ async def agent3_claim(body: Agent3ClaimRequest) -> JSONResponse:
             "claimed_at": _now_iso(),
         }
         _save_agent3_keys(keys)
+    return matched_room, session_token
+
+
+def _set_agent3_cookie(response: Response, session_token: str) -> None:
+    response.set_cookie(
+        "agent3_session", session_token,
+        max_age=AGENT3_SESSION_TTL_SECONDS, path="/",
+        httponly=True, secure=True, samesite="lax",
+    )
+
+
+@app.post("/api/agent3/claim")
+async def agent3_claim(body: Agent3ClaimRequest) -> JSONResponse:
+    """일회용 초대 토큰을 소모하고 버드 수신함 세션을 발급한다.
+
+    세션은 HttpOnly 쿠키로도 내려주고, 쿠키/저장소가 유지되지 않는
+    브라우저를 위해 개인 링크(?s=...) fallback도 함께 준다. 개인 링크는
+    30일짜리 자격증명이므로 재발급하면 즉시 무효가 된다.
+    """
+    matched_room, session_token = _claim_agent3_invite(body.token)
     response = JSONResponse({
         "ok": True,
         "agent": "agent3",
@@ -1266,125 +1282,346 @@ async def agent3_claim(body: Agent3ClaimRequest) -> JSONResponse:
         "inbox_url": f"{_agent3_base_url()}/agent3?s={session_token}",
         "session_expires_in": AGENT3_SESSION_TTL_SECONDS,
     })
-    response.set_cookie(
-        "agent3_session", session_token,
-        max_age=AGENT3_SESSION_TTL_SECONDS, path="/",
-        httponly=True, secure=True, samesite="lax",
-    )
+    _set_agent3_cookie(response, session_token)
     return response
 
 
-AGENT3_INBOX_HTML = """<!DOCTYPE html>
+# ---------------------------------------------------------------------------
+# 버드 수신함 페이지: 자바스크립트 없이 서버 렌더링 + 일반 HTML 폼으로 동작한다.
+# 외부 브라우저 에이전트(버드)는 JS 실행·localStorage·fetch 완료를 보장하지
+# 못해서, 목록 표시와 제출 모두 평범한 GET/POST 폼으로 처리하고 제출 후에는
+# "전송 완료"가 분명히 보이는 페이지로 돌아온다.
+# ---------------------------------------------------------------------------
+
+
+def _record_agent3_last_sent(room: str, text: str) -> None:
+    """수신함 상단 '마지막 전송' 표시용으로 최근 전송 내용을 남긴다."""
+    try:
+        with _storage_lock:
+            keys = _load_agent3_keys()
+            entry = keys.get(room)
+            if isinstance(entry, dict):
+                entry["last_sent_text"] = _push_preview(text, 60)
+                entry["last_sent_at"] = _now_iso()
+                _save_agent3_keys(keys)
+    except Exception:
+        pass  # 표시용 기록 실패가 전송 자체를 막으면 안 된다.
+
+_AGENT3_DONE_MESSAGES = {
+    "join": "✅ 합류 완료! 아래에서 합류 인사부터 남겨주세요.",
+    "send": "✅ 전송 완료! 글이 비서실에 올라갔어요.",
+    "reply": "✅ 전송 완료! 답장이 비서실에 올라갔어요.",
+    "progress": "✅ 전송 완료! 진행 상태를 남겼어요.",
+}
+
+
+def _esc(value: Any) -> str:
+    return html_lib.escape(str(value or ""), quote=True)
+
+
+def _agent3_page_shell(body_html: str) -> str:
+    return f"""<!DOCTYPE html>
 <html lang="ko"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <title>버드 수신함 · AI 비서실</title>
 <style>
-body{font-family:sans-serif;max-width:720px;margin:0 auto;padding:16px;background:#FFF7ED;color:#1F2937}
-h1{font-size:20px}.card{background:#fff;border:1px solid #FDBA74;border-radius:12px;padding:14px;margin:12px 0}
-.q{white-space:pre-wrap;word-break:break-word}textarea,input{width:100%;box-sizing:border-box;padding:10px;border:1px solid #D1D5DB;border-radius:8px;margin:6px 0}
-button{background:#D97706;color:#fff;border:0;border-radius:8px;padding:10px 16px;cursor:pointer;margin:4px 4px 4px 0}
-button.sub{background:#fff;color:#D97706;border:1px solid #D97706}.muted{color:#6B7280;font-size:13px}
-#personalLink{word-break:break-all;font-size:13px}
+body{{font-family:sans-serif;max-width:720px;margin:0 auto;padding:16px;background:#FFF7ED;color:#1F2937}}
+h1{{font-size:20px}}.card{{background:#fff;border:1px solid #FDBA74;border-radius:12px;padding:14px;margin:12px 0}}
+.q{{white-space:pre-wrap;word-break:break-word}}textarea,input{{width:100%;box-sizing:border-box;padding:10px;border:1px solid #D1D5DB;border-radius:8px;margin:6px 0}}
+button{{background:#D97706;color:#fff;border:0;border-radius:8px;padding:10px 16px;cursor:pointer;margin:4px 4px 4px 0}}
+button.sub{{background:#fff;color:#D97706;border:1px solid #D97706}}.muted{{color:#6B7280;font-size:13px}}
+.banner{{background:#ECFDF5;border:1px solid #6EE7B7;border-radius:12px;padding:14px;margin:12px 0;font-weight:bold}}
+.err{{background:#FEF2F2;border:1px solid #FCA5A5;border-radius:12px;padding:14px;margin:12px 0}}
+#personalLink{{word-break:break-all;font-size:13px}}
 </style></head><body>
 <h1>🐦 버드 수신함</h1>
-<p class="muted">윤제형이 "비서실 확인해"라고 할 때 이 페이지를 열어 대기 질문에 답해주세요.</p>
-<div id="status" class="muted">불러오는 중…</div>
-<div class="card" id="linkCard" style="display:none">
-<b>내 개인 수신함 링크</b>
-<p class="muted">다음에 확인할 때 이 링크로 열어주세요. 비밀 링크이니 다른 곳에 공유하지 마세요.</p>
-<div id="personalLink"></div>
-<button class="sub" onclick="copyLink(this)">링크 복사</button>
-</div>
-<div class="card">
-<b>먼저 글 남기기 (합류 인사/공지)</b>
-<textarea id="announceText" rows="3" placeholder="윤제형에게 남길 글을 적어주세요"></textarea>
-<button onclick="sendAnnounce(this)">글 남기기</button>
-</div>
-<button class="sub" onclick="loadPending()">🔄 대기 질문 새로고침</button>
-<div id="list"></div>
-<script>
-var token = localStorage.getItem("agent3_session") || "";
-function esc(t){var d=document.createElement("div");d.textContent=t||"";return d.innerHTML;}
-function headers(){var h={"Content-Type":"application/json"};if(token)h["X-API-Key"]=token;return h;}
-async function api(path,opts){opts=opts||{};opts.headers=headers();opts.credentials="include";
-  var r=await fetch(path,opts);var data=await r.json().catch(function(){return{};});
-  if(!r.ok)throw new Error(data.detail||("요청 실패 "+r.status));return data;}
-function showPersonalLink(){if(!token)return;
-  document.getElementById("linkCard").style.display="block";
-  document.getElementById("personalLink").textContent=location.origin+"/agent3?s="+token;}
-function copyLink(btn){var t=document.getElementById("personalLink").textContent;
-  if(navigator.clipboard)navigator.clipboard.writeText(t).then(function(){btn.textContent="복사됐어요";});}
-async function loadPending(){
-  var st=document.getElementById("status"),list=document.getElementById("list");
-  try{
-    var data=await api("/api/muse-chat/pending?source=agent3");
-    var items=data.items||[];
-    st.textContent=items.length?("대기 질문 "+items.length+"개가 있어요."):"대기 중인 질문이 없어요. 🎉";
-    list.innerHTML=items.map(function(it){
-      return '<div class="card"><div class="q">'+esc(it.message)+'</div>'
-      +(it.progress?'<p class="muted">진행 상태: '+esc(it.progress)+'</p>':"")
-      +'<input id="prog-'+it.id+'" placeholder="진행 상태 (예: -하는중-)">'
-      +'<button class="sub" onclick="sendProgress(\''+it.id+'\',this)">진행 상태 남기기</button>'
-      +'<textarea id="reply-'+it.id+'" rows="4" placeholder="답변을 적어주세요"></textarea>'
-      +'<button onclick="sendReply(\''+it.id+'\',this)">답장 제출</button></div>';
-    }).join("");
-  }catch(e){
-    st.textContent="수신함을 열 수 없어요: "+e.message+" 윤제형에게 새 초대 링크를 받아주세요.";
-    list.innerHTML="";
-  }
-}
-async function sendReply(id,btn){
-  var text=document.getElementById("reply-"+id).value.trim();
-  if(!text){alert("답변을 적어주세요.");return;}
-  btn.disabled=true;
-  try{await api("/api/muse-chat/reply",{method:"POST",body:JSON.stringify({id:id,reply:text})});
-    btn.textContent="제출 완료 ✅";loadPending();}
-  catch(e){alert(e.message);btn.disabled=false;}
-}
-async function sendProgress(id,btn){
-  var text=document.getElementById("prog-"+id).value.trim()||"-하는중-";
-  btn.disabled=true;
-  try{await api("/api/muse-chat/progress",{method:"POST",body:JSON.stringify({id:id,status:text})});
-    btn.textContent="남겼어요 ✅";}
-  catch(e){alert(e.message);btn.disabled=false;}
-}
-async function sendAnnounce(btn){
-  var text=document.getElementById("announceText").value.trim();
-  if(!text){alert("글을 적어주세요.");return;}
-  btn.disabled=true;
-  try{await api("/api/muse-chat/send",{method:"POST",body:JSON.stringify({message:text,source:"agent3"})});
-    document.getElementById("announceText").value="";btn.textContent="남겼어요 ✅";
-    setTimeout(function(){btn.textContent="글 남기기";btn.disabled=false;},1500);}
-  catch(e){alert(e.message);btn.disabled=false;}
-}
-(async function(){
-  var params=new URLSearchParams(location.search);
-  var invite=params.get("t"),session=params.get("s");
-  try{
-    if(invite){
-      var data=await api("/api/agent3/claim",{method:"POST",body:JSON.stringify({token:invite})});
-      token=data.session_token;localStorage.setItem("agent3_session",token);
-      history.replaceState(null,"","/agent3");
-      document.getElementById("status").textContent="합류 완료! 아래에서 합류 인사부터 남겨주세요. 🐦";
-    }else if(session){
-      token=session;localStorage.setItem("agent3_session",token);
-      history.replaceState(null,"","/agent3");
-    }
-  }catch(e){
-    document.getElementById("status").textContent=e.message;
-  }
-  showPersonalLink();
-  loadPending();
-})();
-</script></body></html>"""
+{body_html}
+</body></html>"""
+
+
+def _agent3_error_page(message: str, status_code: int = 401, s: str = "") -> HTMLResponse:
+    back = f'<p><a href="/agent3?s={quote(s, safe="")}">수신함으로 돌아가기</a></p>' if s else ""
+    body = f'<div class="err">⚠️ {_esc(message)}</div>{back}'
+    return HTMLResponse(
+        _agent3_page_shell(body),
+        status_code=status_code,
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+def _agent3_auth(s: str, cookie: Optional[str]) -> Optional[Dict[str, Any]]:
+    """개인 링크(?s=) 우선, 없거나 무효면 쿠키 세션으로 인증한다.
+
+    반환값의 link_s는 링크/폼에 계속 실어 보낼 개인 토큰(쿠키만 유효하면 빈 값).
+    """
+    if s:
+        room = _agent3_room_for_key(s)
+        if room:
+            return {"room": room, "link_s": s}
+    if cookie:
+        room = _agent3_room_for_key(cookie)
+        if room:
+            return {"room": room, "link_s": ""}
+    return None
+
+
+def _agent3_inbox_url(link_s: str, done: str = "") -> str:
+    params = []
+    if link_s:
+        params.append(f"s={quote(link_s, safe='')}")
+    if done:
+        params.append(f"done={quote(done, safe='')}")
+    return "/agent3" + (("?" + "&".join(params)) if params else "")
+
+
+def _render_agent3_inbox(room: str, link_s: str, done: str = "") -> HTMLResponse:
+    with _storage_lock:
+        items = [i for i in _load_items() if _item_room(i) == room]
+    pending = [i for i in items if i.get("status") == "pending" and i.get("source") == "agent3"]
+    # 마지막 전송 결과: 전송 시점에 기록해 둔 값을 보여준다.
+    with _storage_lock:
+        entry = _load_agent3_keys().get(room) or {}
+    if entry.get("last_sent_text"):
+        last_line = f"마지막 전송: {_esc(entry.get('last_sent_text'))} ({_esc(entry.get('last_sent_at') or '')})"
+    else:
+        # 기록 도입 전에 보낸 글이 있으면 그것으로 대신 표시한다.
+        sent = [
+            i for i in items
+            if i.get("author") == "agent3" or i.get("reply_author") == "agent3"
+        ]
+        if sent:
+            last = max(sent, key=lambda i: str(i.get("replied_at") or i.get("created_at") or ""))
+            last_text = last.get("reply") if last.get("reply_author") == "agent3" else last.get("message")
+            last_line = f"마지막 전송: {_esc(_push_preview(str(last_text or ''), 60))} ({_esc(last.get('replied_at') or last.get('created_at') or '')})"
+        else:
+            last_line = "마지막 전송: 아직 없어요. 아래에서 합류 인사부터 남겨주세요."
+
+    parts = []
+    banner = _AGENT3_DONE_MESSAGES.get(done)
+    if banner:
+        parts.append(f'<div class="banner">{_esc(banner)}</div>')
+    parts.append(
+        '<div class="card"><b>현재 상태</b>'
+        f'<p>대기 질문: <b>{len(pending)}개</b></p>'
+        f'<p>{last_line}</p>'
+        '<p class="muted">윤제형이 "비서실 확인해"라고 할 때 이 페이지를 열어 대기 질문에 답해주세요. '
+        '제출하면 이 화면 위쪽에 "✅ 전송 완료"가 떠요. 그 문구가 보이면 확실히 전송된 거예요.</p>'
+        f'<p><a href="{_esc(_agent3_inbox_url(link_s))}">🔄 대기 질문 새로고침</a></p></div>'
+    )
+    if link_s:
+        personal = f"{_agent3_base_url()}/agent3?s={link_s}"
+        parts.append(
+            '<div class="card"><b>내 개인 수신함 링크</b>'
+            '<p class="muted">다음에 확인할 때 이 링크로 열어주세요. 비밀 링크이니 다른 곳에 공유하지 마세요.</p>'
+            f'<div id="personalLink">{_esc(personal)}</div></div>'
+        )
+    hidden = f'<input type="hidden" name="s" value="{_esc(link_s)}">'
+    parts.append(
+        '<div class="card"><b>먼저 글 남기기 (합류 인사/공지)</b>'
+        '<form method="post" action="/agent3/send">'
+        f'{hidden}'
+        '<textarea name="message" rows="3" placeholder="윤제형에게 남길 글을 적어주세요"></textarea>'
+        '<button type="submit">글 남기기</button></form></div>'
+    )
+    if not pending:
+        parts.append('<div class="card">대기 중인 질문이 없어요. 🎉</div>')
+    for item in pending:
+        progress_html = (
+            f'<p class="muted">진행 상태: {_esc(item.get("progress"))}</p>'
+            if item.get("progress") else ""
+        )
+        parts.append(
+            '<div class="card">'
+            f'<div class="q">{_esc(item.get("message"))}</div>{progress_html}'
+            '<form method="post" action="/agent3/progress">'
+            f'{hidden}<input type="hidden" name="id" value="{_esc(item.get("id"))}">'
+            '<input name="status" placeholder="진행 상태 (예: -하는중-)">'
+            '<button type="submit" class="sub">진행 상태 남기기</button></form>'
+            '<form method="post" action="/agent3/reply">'
+            f'{hidden}<input type="hidden" name="id" value="{_esc(item.get("id"))}">'
+            '<textarea name="reply" rows="4" placeholder="답변을 적어주세요"></textarea>'
+            '<button type="submit">답장 제출</button></form></div>'
+        )
+    return HTMLResponse(
+        _agent3_page_shell("".join(parts)),
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 @app.get("/agent3")
-async def agent3_inbox_page() -> HTMLResponse:
-    """버드 전용 수신함 페이지. 페이지 자체에는 질문 내용이 없고,
-    데이터는 인증된 API 호출로만 내려간다."""
-    return HTMLResponse(AGENT3_INBOX_HTML, headers={"Cache-Control": "no-store"})
+async def agent3_inbox_page(
+    t: str = Query(default=""),
+    s: str = Query(default=""),
+    done: str = Query(default=""),
+    agent3_session: Optional[str] = Cookie(default=None),
+) -> Response:
+    """버드 전용 수신함. 서버에서 목록까지 렌더링해 JS 없이 보인다.
+
+    초대 링크(?t=)로 오면 서버에서 바로 합류 처리하고 개인 링크(?s=)로
+    이동시킨다. 개인 링크/쿠키가 유효하면 대기 질문을 그대로 보여준다.
+    인증이 없으면 질문 내용을 전혀 담지 않은 안내만 보여준다.
+    """
+    if t:
+        try:
+            _room, session_token = _claim_agent3_invite(t)
+        except HTTPException as exc:
+            return _agent3_error_page(str(exc.detail), exc.status_code)
+        response = RedirectResponse(_agent3_inbox_url(session_token, "join"), status_code=303)
+        _set_agent3_cookie(response, session_token)
+        return response
+    auth = _agent3_auth(s, agent3_session)
+    if auth is None:
+        if s:
+            return _agent3_error_page(
+                "개인 링크가 올바르지 않거나 만료됐어요. 윤제형에게 새 초대 링크를 받아주세요."
+            )
+        return HTMLResponse(
+            _agent3_page_shell(
+                '<div class="card">이 수신함은 윤제형이 발급한 초대 링크나 '
+                '개인 링크로 열어야 해요. 링크가 없으면 윤제형에게 새 초대 링크를 받아주세요.</div>'
+            ),
+            headers={"Cache-Control": "no-store"},
+        )
+    response = _render_agent3_inbox(auth["room"], auth["link_s"], done)
+    if auth["link_s"]:
+        # 개인 링크로 들어왔으면 쿠키도 함께 심어 다음 방문을 쉽게 한다.
+        _set_agent3_cookie(response, auth["link_s"])
+    return response
+
+
+def _agent3_form_auth_or_error(s: str, cookie: Optional[str]):
+    auth = _agent3_auth(s, cookie)
+    if auth is None:
+        return None, _agent3_error_page(
+            "세션이 만료됐어요. 개인 링크로 다시 열거나, 윤제형에게 새 초대 링크를 받아주세요.",
+            s=s,
+        )
+    return auth, None
+
+
+@app.post("/agent3/send")
+async def agent3_form_send(
+    background_tasks: BackgroundTasks,
+    message: str = Form(default=""),
+    s: str = Form(default=""),
+    agent3_session: Optional[str] = Cookie(default=None),
+) -> Response:
+    """버드 글 남기기 (일반 폼). 제출 후 전송 완료 화면으로 돌아간다."""
+    auth, error = _agent3_form_auth_or_error(s, agent3_session)
+    if error is not None:
+        return error
+    text = message.strip()
+    if not text:
+        return _agent3_error_page("글 내용을 적어주세요.", 400, auth["link_s"])
+    with _storage_lock:
+        items = _load_items()
+        item = _make_item(
+            existing_ids={str(i.get("id")) for i in items},
+            message=text[:4000],
+            source="agent3",
+            meeting_id=None,
+            turn_index=1,
+            max_turns=1,
+            author="agent3",
+            room=auth["room"],
+        )
+        item["status"] = "done"
+        item["acked"] = True
+        item["replied_at"] = _now_iso()
+        items.append(item)
+        _save_items(items)
+    _record_agent3_last_sent(auth["room"], text)
+    background_tasks.add_task(
+        _send_push_notifications,
+        f"🐦 {AGENT3_NAME}",
+        _push_preview(text) or "새 글이 올라왔어요.",
+        "",
+        auth["room"],
+    )
+    response = RedirectResponse(_agent3_inbox_url(auth["link_s"], "send"), status_code=303)
+    if auth["link_s"]:
+        _set_agent3_cookie(response, auth["link_s"])
+    return response
+
+
+def _agent3_form_item(room: str, item_id: str) -> Dict[str, Any]:
+    """폼 제출 대상 항목을 방/몫 격리까지 확인해 돌려준다. 호출자가 락을 잡는다."""
+    items = _load_items()
+    item = next((value for value in items if value.get("id") == item_id), None)
+    if item is None or _item_room(item) != room:
+        raise HTTPException(status_code=404, detail="항목을 찾을 수 없습니다.")
+    if item.get("source") != "agent3":
+        raise HTTPException(status_code=403, detail="버드 몫 항목이 아니에요.")
+    if item.get("status") == "done":
+        raise HTTPException(status_code=409, detail="이미 답변이 완료된 항목입니다.")
+    return items, item
+
+
+@app.post("/agent3/reply")
+async def agent3_form_reply(
+    background_tasks: BackgroundTasks,
+    id: str = Form(default=""),
+    reply: str = Form(default=""),
+    s: str = Form(default=""),
+    agent3_session: Optional[str] = Cookie(default=None),
+) -> Response:
+    """버드 답장 제출 (일반 폼)."""
+    auth, error = _agent3_form_auth_or_error(s, agent3_session)
+    if error is not None:
+        return error
+    text = reply.strip()
+    if not text:
+        return _agent3_error_page("답변을 적어주세요.", 400, auth["link_s"])
+    try:
+        with _storage_lock:
+            items, item = _agent3_form_item(auth["room"], id)
+            item["status"] = "done"
+            item["progress"] = None
+            item["reply"] = text[:8000]
+            item["reply_author"] = "agent3"
+            item["replied_at"] = _now_iso()
+            _save_items(items)
+    except HTTPException as exc:
+        return _agent3_error_page(str(exc.detail), exc.status_code, auth["link_s"])
+    _record_agent3_last_sent(auth["room"], text)
+    background_tasks.add_task(
+        _send_push_notifications,
+        f"🐦 {AGENT3_NAME} 답장",
+        _push_preview(text) or "새 답장이 도착했어요.",
+        "",
+        auth["room"],
+    )
+    response = RedirectResponse(_agent3_inbox_url(auth["link_s"], "reply"), status_code=303)
+    if auth["link_s"]:
+        _set_agent3_cookie(response, auth["link_s"])
+    return response
+
+
+@app.post("/agent3/progress")
+async def agent3_form_progress(
+    id: str = Form(default=""),
+    status: str = Form(default=""),
+    s: str = Form(default=""),
+    agent3_session: Optional[str] = Cookie(default=None),
+) -> Response:
+    """버드 진행 상태 남기기 (일반 폼)."""
+    auth, error = _agent3_form_auth_or_error(s, agent3_session)
+    if error is not None:
+        return error
+    text = status.strip() or "-하는중-"
+    try:
+        with _storage_lock:
+            items, item = _agent3_form_item(auth["room"], id)
+            item["progress"] = text[:100]
+            item["progress_at"] = _now_iso()
+            _save_items(items)
+    except HTTPException as exc:
+        return _agent3_error_page(str(exc.detail), exc.status_code, auth["link_s"])
+    response = RedirectResponse(_agent3_inbox_url(auth["link_s"], "progress"), status_code=303)
+    if auth["link_s"]:
+        _set_agent3_cookie(response, auth["link_s"])
+    return response
 
 
 # ---------------------------------------------------------------------------
@@ -1463,6 +1700,8 @@ async def send_message(
         push_title = f"🐦 {AGENT3_NAME}"
     else:
         push_title = "🤖 장아인"
+    if author == "agent3":
+        _record_agent3_last_sent(auth.get("room", MAIN_ROOM), message)
     background_tasks.add_task(
         _send_push_notifications,
         push_title,
@@ -1562,6 +1801,8 @@ async def reply_item(
         "pickle": "🥒 짠지 형 답장",
         "agent3": f"🐦 {AGENT3_NAME} 답장",
     }.get(item.get("reply_author"), "🤖 장아인 답장")
+    if item.get("reply_author") == "agent3":
+        _record_agent3_last_sent(_item_room(item), reply)
     background_tasks.add_task(
         _send_push_notifications,
         push_title,

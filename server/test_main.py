@@ -851,3 +851,132 @@ def test_agent3_family_room_isolated(client, monkeypatch):
     assert client.get(
         "/api/muse-chat/signal", headers={"X-API-Key": main_session}
     ).status_code == 200
+
+
+def test_agent3_inbox_ssr_and_form_flow(client):
+    # 질문을 먼저 만들어 둔다. 인증 없는 페이지는 내용을 담지 않는다.
+    item = client.post(
+        "/api/muse-chat/send",
+        headers=session_headers(),
+        json={"message": "버드 몫 비밀 질문", "source": "agent3"},
+    ).json()["item"]
+    page = client.get("/agent3")
+    assert page.status_code == 200 and "버드 수신함" in page.text
+    assert "버드 몫 비밀 질문" not in page.text
+    assert "<script" not in page.text  # JS 없이 동작
+    bad = client.get("/agent3", params={"s": "wrong"})
+    assert bad.status_code == 401 and "버드 몫 비밀 질문" not in bad.text
+
+    # 초대 링크를 열면 서버에서 합류 처리되고 개인 링크 페이지로 이동한다.
+    issued = _issue_agent3(client)
+    invite_token = issued["invite_url"].split("?t=", 1)[1]
+    joined = client.get("/agent3", params={"t": invite_token})
+    assert joined.status_code == 200
+    assert "합류 완료" in joined.text
+    assert "대기 질문: <b>1개</b>" in joined.text
+    assert "버드 몫 비밀 질문" in joined.text  # 서버 렌더링 목록
+    assert 'action="/agent3/reply"' in joined.text
+    assert 'action="/agent3/send"' in joined.text
+    personal_url = str(joined.url)
+    assert "/agent3?s=" in personal_url
+    session_token = personal_url.split("?s=", 1)[1].split("&", 1)[0]
+    # 일회용 초대 링크 재사용 불가
+    assert client.get("/agent3", params={"t": invite_token}).status_code == 401
+
+    # 합류 인사: 일반 폼 POST -> 전송 완료 화면, 피드에 author=agent3로 남는다.
+    sent = client.post(
+        "/agent3/send", data={"message": "안녕 윤제형, 버드 합류했어!", "s": session_token}
+    )
+    assert sent.status_code == 200 and "✅ 전송 완료" in sent.text
+    assert "마지막 전송: 안녕 윤제형, 버드 합류했어!" in sent.text
+    feed = client.get(
+        "/api/agent-chat/feed", headers={"X-API-Key": session_token}
+    ).json()["items"]
+    announced = [i for i in feed if i["author"] == "agent3"]
+    assert announced and announced[-1]["message"] == "안녕 윤제형, 버드 합류했어!"
+
+    # 진행 상태 폼 -> 목록에 서버 렌더링으로 보인다.
+    prog = client.post(
+        "/agent3/progress",
+        data={"id": item["id"], "status": "-하는중-", "s": session_token},
+    )
+    assert prog.status_code == 200 and "✅ 전송 완료" in prog.text
+    assert "진행 상태: -하는중-" in prog.text
+
+    # 답장 폼 -> 완료 처리되고 대기 0개로 표시된다.
+    replied = client.post(
+        "/agent3/reply",
+        data={"id": item["id"], "reply": "버드 답장이야", "s": session_token},
+    )
+    assert replied.status_code == 200 and "✅ 전송 완료" in replied.text
+    assert "대기 질문: <b>0개</b>" in replied.text
+    assert "마지막 전송: 버드 답장이야" in replied.text
+    done_item = [
+        i for i in client.get(
+            "/api/agent-chat/feed", headers={"X-API-Key": session_token}
+        ).json()["items"] if i["id"] == item["id"]
+    ][0]
+    assert done_item["status"] == "done" and done_item["reply_author"] == "agent3"
+
+    # 빈 글/답장은 오류 페이지로 분명히 알려준다.
+    assert client.post(
+        "/agent3/send", data={"message": "  ", "s": session_token}
+    ).status_code == 400
+
+
+def test_agent3_form_cookie_only_and_isolation(client, monkeypatch):
+    import json as _json
+
+    monkeypatch.setenv("FAMILY_ROOMS_JSON", _json.dumps([
+        {"id": "dad", "emails": ["dad@example.com"], "muse_key": "dad-muse", "pickle_key": "dad-pickle"},
+    ]))
+    dad_session = _claim_agent3(client, _issue_agent3(client, "dad@example.com"))["session_token"]
+    main_session = _claim_agent3(client, _issue_agent3(client))["session_token"]
+
+    main_item = client.post(
+        "/api/muse-chat/send",
+        headers=session_headers(),
+        json={"message": "윤제형 방 버드 질문", "source": "agent3"},
+    ).json()["item"]
+    web_item = client.post(
+        "/api/muse-chat/send",
+        headers=session_headers(),
+        json={"message": "장아인 몫", "source": "web"},
+    ).json()["item"]
+
+    # 아빠 방 버드 페이지에는 윤제형 방 질문이 안 보인다.
+    dad_page = client.get("/agent3", params={"s": dad_session})
+    assert dad_page.status_code == 200 and "윤제형 방 버드 질문" not in dad_page.text
+    # 남의 방/남의 몫 폼 제출은 막힌다.
+    assert client.post(
+        "/agent3/reply",
+        data={"id": main_item["id"], "reply": "x", "s": dad_session},
+    ).status_code == 404
+    assert client.post(
+        "/agent3/reply",
+        data={"id": web_item["id"], "reply": "x", "s": main_session},
+    ).status_code == 403
+
+    # 쿠키만으로 폼 제출 (개인 링크 없이)
+    client.cookies.set("agent3_session", main_session)
+    try:
+        page = client.get("/agent3")
+        assert page.status_code == 200 and "윤제형 방 버드 질문" in page.text
+        sent = client.post("/agent3/send", data={"message": "쿠키로 보낸 인사"})
+        assert sent.status_code == 200 and "✅ 전송 완료" in sent.text
+        replied = client.post(
+            "/agent3/reply", data={"id": main_item["id"], "reply": "쿠키 답장"}
+        )
+        assert replied.status_code == 200 and "✅ 전송 완료" in replied.text
+    finally:
+        client.cookies.clear()
+
+    # 인증 없이 폼 제출 불가
+    assert client.post("/agent3/send", data={"message": "x"}).status_code == 401
+
+    # 재발급하면 옛 개인 링크 폼 제출도 무효
+    _issue_agent3(client)
+    assert client.post(
+        "/agent3/send", data={"message": "x", "s": main_session}
+    ).status_code == 401
+    assert client.get("/agent3", params={"s": main_session}).status_code == 401
