@@ -279,6 +279,8 @@
     .directive-wrap {
       padding: 16px;
       overflow-y: auto;
+      overflow-x: hidden;
+      max-width: 100%;
       flex: 1;
       display: flex;
       flex-direction: column;
@@ -287,8 +289,13 @@
 
     .target-row {
       display: flex;
-      gap: 8px;
+      gap: 6px;
+      max-width: 100%;
     }
+    .target-pill { min-width: 0; white-space: nowrap; }
+    .directive-card, .bubble, .invite-card { max-width: 100%; overflow-wrap: anywhere; word-break: break-word; }
+    .tabs { max-width: 100%; }
+    .tab-btn { min-width: 0; }
 
     .target-pill {
       flex: 1;
@@ -1251,6 +1258,12 @@
         startX = e.touches[0].clientX;
         startY = e.touches[0].clientY;
       }, { passive: true });
+      document.addEventListener("touchmove", e => {
+        if (startX === null) return;
+        const dx = e.touches[0].clientX - startX;
+        const dy = e.touches[0].clientY - startY;
+        if (Math.abs(dx) > 24 && Math.abs(dx) > Math.abs(dy) * 1.5) e.preventDefault();
+      }, { passive: false });
       document.addEventListener("touchend", e => {
         if (startX === null) return;
         const dx = e.changedTouches[0].clientX - startX;
