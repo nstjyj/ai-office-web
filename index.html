@@ -31,8 +31,8 @@
       --agent3-accent: #D97706;
       --gemini-bg: #DBEAFE;
       --gemini-accent: #2563EB;
-      --gpt-bg: #CCFBF1;
-      --gpt-accent: #0F766E;
+      --gpt-bg: #E5E7EB;
+      --gpt-accent: #111827;
       --groq-bg: #FFE4E6;
       --groq-accent: #E11D48;
       --primary: #2563EB;
@@ -300,9 +300,11 @@
 
     .target-row {
       display: flex;
+      flex-wrap: wrap;
       gap: 6px;
       max-width: 100%;
     }
+    .target-row .target-pill { flex: 1 1 30%; }
     .target-pill { min-width: 0; white-space: nowrap; }
     .directive-card, .bubble, .invite-card { max-width: 100%; overflow-wrap: anywhere; word-break: break-word; }
     .task-check {
@@ -886,7 +888,7 @@
           <button class="target-pill" id="targetPickleBtn" onclick="setTarget('pickle')">🟢 피클 AI</button>
           <button class="target-pill" id="targetAgent3Btn" onclick="setTarget('agent3')">🟠 버드</button>
           <button class="target-pill" id="targetGeminiBtn" onclick="setTarget('gemini')">🔵 제미나이</button>
-          <button class="target-pill" id="targetGptBtn" onclick="setTarget('gpt')">🟢 지피티</button>
+          <button class="target-pill" id="targetGptBtn" onclick="setTarget('gpt')">⚫ 지피티</button>
           <button class="target-pill" id="targetGroqBtn" onclick="setTarget('groq')">🔴 그록</button>
           <button class="target-pill" id="targetAllBtn" onclick="setAllTargets()">👥 모두</button>
         </div>
