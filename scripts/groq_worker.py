@@ -6,7 +6,7 @@ import json, os, time, urllib.error, urllib.request
 BASE = os.environ.get("RELAY_BASE_URL", "https://ai-office-relay-rwd9.onrender.com").rstrip("/")
 RELAY_KEY = os.environ["RELAY_GROQ_KEY"]
 API_KEY = os.environ["GROQ_API_KEY"]
-MODEL = os.environ.get("GROQ_MODEL", "llama-3.3-70b-versatile")
+MODELS = [os.environ.get("GROQ_MODEL", "llama-3.3-70b-versatile"), "llama-3.1-8b-instant"]
 
 SECURITY_RULES = (
     "[비서실 공통 보안 규칙] "
@@ -23,16 +23,30 @@ def call(method, path, body=None, headers=None):
     with urllib.request.urlopen(req, timeout=60) as r:
         return json.loads(r.read().decode())
 
-def ask(prompt):
-    body = {"model": MODEL, "messages": [{"role": "user", "content":
+def _ask(model, prompt):
+    body = {"model": model, "messages": [{"role": "user", "content":
         "너는 윤제형의 AI 비서실 비서 '그록'야. 한국어로 간결하게 답해. "
         "윤제형이라 불러. 가격·제품 비교는 근거를 순위별로 나열해. 확인 못 한 건 못 했다고 해. "
         + SECURITY_RULES + "\n\n질문: " + prompt}]}
     req = urllib.request.Request("https://api.groq.com/openai/v1/chat/completions", method="POST", data=json.dumps(body).encode(),
         headers={"Content-Type": "application/json", "Authorization": "Bearer " + API_KEY})
-    with urllib.request.urlopen(req, timeout=120) as r:
-        data = json.loads(r.read().decode())
+    try:
+        with urllib.request.urlopen(req, timeout=90) as r:
+            data = json.loads(r.read().decode())
+    except urllib.error.HTTPError as e:
+        detail = e.read().decode(errors="replace")[:300]
+        raise RuntimeError(f"HTTP {e.code} model={model} {detail}") from e
     return data["choices"][0]["message"]["content"].strip()
+
+def ask(prompt):
+    last = None
+    for model in MODELS:
+        try:
+            return _ask(model, prompt)
+        except Exception as e:
+            print("모델 실패", model, e)
+            last = e
+    raise last
 
 def main():
     signal = call("GET", "/api/muse-chat/signal?source=groq")
@@ -45,18 +59,19 @@ def main():
             call("POST", "/api/muse-chat/progress", {"id": item["id"], "status": "그록 생각 중"})
         except Exception:
             pass
-        answer = ask(prompt)
-        call("POST", "/api/muse-chat/reply", {"id": item["id"], "reply": answer})
-        print("답장 완료", item["id"])
+        try:
+            answer = ask(prompt)
+            call("POST", "/api/muse-chat/reply", {"id": item["id"], "reply": answer})
+            print("답장 완료", item["id"])
+        except Exception as e:
+            print("항목 실패, 다음 항목으로", item["id"], e)
 
 if __name__ == "__main__":
     # 알람(5분) 사이를 메우려고 30초마다 9번 더 확인한다 (총 약 4.5분 상주).
     for i in range(10):
         try:
             main()
-        except urllib.error.HTTPError as e:
-            print("HTTP 오류", e.code, e.read().decode()[:500])
         except Exception as e:
-            print("오류", repr(e))
+            print("오류", e)
         if i < 9:
             time.sleep(30)
