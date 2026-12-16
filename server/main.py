@@ -6,6 +6,9 @@
 비밀값은 모두 환경변수로만 받는다.
 - RELAY_MUSE_KEY / RELAY_PICKLE_KEY: 장아인/짠지 형 전용 API 키. 설정되면
   각 키는 본인 이름으로만 글을 쓸 수 있고 기존 공유 키는 거부된다.
+- 세 번째 비서(agent3)의 키는 환경변수가 아니라, 로그인한 방 주인이
+  비서실 화면에서 초대 버튼으로 발급한다. 서버는 해시만 저장하고
+  평문 키는 발급 응답에서 한 번만 돌려준다. 재발급하면 이전 키는 무효다.
 - RELAY_SHARED_KEY: 기존 공유 키 (전용 키가 없을 때만 임시로 허용)
 - GOOGLE_CLIENT_ID: Google 로그인 OAuth 클라이언트 ID
 - ALLOWED_EMAILS: 로그인 허용 이메일(쉼표 구분)
@@ -31,6 +34,7 @@ import hmac
 import json
 import os
 import re
+import secrets
 import struct
 import threading
 import time
@@ -89,10 +93,14 @@ ALLOWED_EXTENSIONS = {
 RATE_LIMIT_PER_MINUTE = 120
 RATE_LIMIT_WINDOW_SECONDS = 60
 
-Source = Literal["web", "agent-room", "pickle"]
+Source = Literal["web", "agent-room", "pickle", "agent3"]
 # 글쓴이 구분: source(누구 몫인지)와 별개로, 누가 쓴 글인지 저장한다.
 # "user"는 로그인 세션으로 쓴 글에만 서버가 붙인다. API 키로는 user를 흉내 낼 수 없다.
-Author = Literal["user", "muse", "pickle", "system"]
+Author = Literal["user", "muse", "pickle", "agent3", "system"]
+
+# 세 번째 비서의 표시 이름. 이름이 정해지면 여기와 프론트 AGENT3_NAME만 바꾸면 된다.
+AGENT3_NAME = "새 비서"
+AGENT3_PUBLIC_URL = "https://ai-office-relay-rwd9.onrender.com"
 
 _storage_lock = threading.RLock()
 _rate_lock = threading.Lock()
@@ -292,6 +300,56 @@ def _save_push_subscriptions(subscriptions: List[Dict[str, Any]]) -> None:
         _kv_set("push_subscriptions", {"subscriptions": subscriptions})
     else:
         _atomic_write_json(_push_subscriptions_path(), {"subscriptions": subscriptions})
+
+
+# ---------------------------------------------------------------------------
+# 세 번째 비서(agent3) 초대 키: 방마다 하나, 해시만 저장한다
+# ---------------------------------------------------------------------------
+
+
+def _agent3_keys_path() -> Path:
+    return _data_dir() / "agent3_keys.json"
+
+
+def _hash_api_key(api_key: str) -> str:
+    return hashlib.sha256(api_key.encode("utf-8")).hexdigest()
+
+
+def _load_agent3_keys() -> Dict[str, Dict[str, Any]]:
+    """{방 id: {"key_hash": ..., "created_at": ...}} 형태. 평문 키는 저장하지 않는다."""
+    if _db_enabled():
+        data = _kv_get("agent3_keys")
+        if data is None:  # 첫 전환: 기존 파일 내용이 있으면 DB로 옮긴다.
+            data = _read_json(_agent3_keys_path(), {})
+            _kv_set("agent3_keys", data)
+    else:
+        data = _read_json(_agent3_keys_path(), {})
+    if not isinstance(data, dict):
+        return {}
+    return {str(key): value for key, value in data.items() if isinstance(value, dict)}
+
+
+def _save_agent3_keys(keys: Dict[str, Dict[str, Any]]) -> None:
+    if _db_enabled():
+        _kv_set("agent3_keys", keys)
+    else:
+        _atomic_write_json(_agent3_keys_path(), keys)
+
+
+def _agent3_room_for_key(x_api_key: Optional[str]) -> Optional[str]:
+    """초대 키가 어느 방의 agent3 것인지 반환한다. 아니면 None."""
+    if not x_api_key:
+        return None
+    try:
+        stored = _load_agent3_keys()
+    except Exception:
+        return None  # 저장소 장애가 기존 장아인/짠지 인증까지 막지 않게 한다.
+    provided_hash = _hash_api_key(x_api_key)
+    for room, entry in stored.items():
+        key_hash = str(entry.get("key_hash") or "")
+        if key_hash and hmac.compare_digest(provided_hash, key_hash):
+            return room
+    return None
 
 
 _vapid_cache: Dict[str, Any] = {}
@@ -622,11 +680,36 @@ def _api_key_room_identity(x_api_key: Optional[str]):
     identity = _api_key_identity(x_api_key)
     if identity:
         return (MAIN_ROOM, identity)
+    agent3_room = _agent3_room_for_key(x_api_key)
+    if agent3_room:
+        return (agent3_room, "agent3")
     return None
 
 
 def _has_valid_api_key(x_api_key: Optional[str]) -> bool:
     return _api_key_room_identity(x_api_key) is not None
+
+
+# 에이전트별 자기 몫 source. 전용 키는 자기 몫만 읽고 답할 수 있다.
+AGENT_SOURCES: Dict[str, set] = {
+    "muse": {"web", "agent-room"},
+    "pickle": {"pickle"},
+    "agent3": {"agent3"},
+}
+AGENT_NAMES = {"muse": "장아인", "pickle": "짠지 형", "agent3": AGENT3_NAME}
+
+
+def _check_agent_can_handle(auth: Dict[str, Any], item: Dict[str, Any]) -> None:
+    """전용 키 에이전트가 남의 몫 항목에 답하거나 진행 상태를 쓰지 못하게 막는다."""
+    agent = auth.get("agent")
+    if agent in AGENT_SOURCES and item.get("source") not in AGENT_SOURCES[agent]:
+        owner = next(
+            (name for name, sources in AGENT_SOURCES.items() if item.get("source") in sources),
+            "다른 비서",
+        )
+        raise HTTPException(
+            status_code=403, detail=f"{AGENT_NAMES.get(owner, owner)} 몫 항목입니다."
+        )
 
 
 def require_auth(
@@ -692,9 +775,9 @@ class SendRequest(BaseModel):
     message: str = Field(min_length=1, max_length=4000)
     source: Source = "web"
     meeting_turns: int = Field(default=1, ge=1, le=10)
-    # API 키로 보낼 때만 쓰는 글쓴이 선언 (muse/pickle). 로그인 세션이면 무시하고
+    # API 키로 보낼 때만 쓰는 글쓴이 선언 (muse/pickle/agent3). 로그인 세션이면 무시하고
     # 서버가 "user"로 고정한다. 공유 키라 muse/pickle 구분은 선언을 믿는 수준이다.
-    author: Optional[Literal["muse", "pickle"]] = None
+    author: Optional[Literal["muse", "pickle", "agent3"]] = None
 
 
 class ReplyRequest(BaseModel):
@@ -1013,6 +1096,7 @@ async def health() -> Dict[str, Any]:
         "storage": "postgres" if _db_enabled() else "file",
         "keys": "separated" if separated else "shared",
         "rooms": 1 + len(_family_rooms()),
+        "agent3_invite": True,
     }
 
 
@@ -1043,6 +1127,90 @@ async def auth_google(body: GoogleAuthRequest) -> Dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------
+# 세 번째 비서(agent3) 초대 API: 로그인 세션으로만 발급한다
+# ---------------------------------------------------------------------------
+
+
+def _agent3_invite_text(api_key: str) -> str:
+    base_url = _env("RELAY_PUBLIC_URL", AGENT3_PUBLIC_URL).rstrip("/")
+    return f"""[AI 비서실 {AGENT3_NAME} 초대]
+너는 윤제형의 AI 비서실에 새로 합류하는 비서야. 표시 이름은 아직 "{AGENT3_NAME}"이야.
+기존 비서는 장아인과 짠지 형(피클)이야. 너는 세 번째 비서로, 네 몫(source=agent3)만 맡아.
+
+서버 주소: {base_url}
+전용 API 키: {api_key}
+인증: 모든 요청 헤더에 X-API-Key: {api_key} 를 넣어.
+
+할 일 (60초마다 반복):
+1. GET {base_url}/api/muse-chat/signal?source=agent3 로 네 몫이 있는지 확인해.
+2. has_pending이 true면 GET {base_url}/api/muse-chat/pending?source=agent3 로 항목을 읽어. 각 항목의 id와 message가 지시 내용이야. message 끝에 [첨부파일] 줄이 있으면 GET {base_url}/api/files/<파일 id> 로 내려받아 확인해.
+3. 답할 때는 POST {base_url}/api/muse-chat/reply 에 JSON {{"id": "<항목 id>", "reply": "<답변>"}} 을 보내.
+4. 오래 걸리면 먼저 POST {base_url}/api/muse-chat/progress 에 {{"id": "<항목 id>", "status": "-하는중-"}} 처럼 짧은 진행 상태를 보내.
+5. 먼저 말 걸 때는 POST {base_url}/api/muse-chat/send 에 {{"message": "<내용>", "source": "agent3"}} 을 보내. 글쓴이는 자동으로 {AGENT3_NAME}로 표시되고, 공지 글이라 네가 다시 답할 대상은 아니야.
+
+규칙:
+- source=agent3 항목만 답해. 장아인 몫(web, agent-room)과 짠지 형 몫(pickle)은 건드리지 마.
+- 한국어로 답하고, 윤제형이라 불러. 같은 id에 두 번 답하지 마.
+- 429 응답이 오면 Retry-After 헤더만큼 기다렸다가 다시 시도해.
+- 전용 키는 비밀이야. 채팅·공개 장소·파일에 올리지 말고 안전하게 보관해. 키가 새면 윤제형이 비서실에서 재발급해 이전 키를 무효화할 수 있어.
+- 연결 테스트로 signal을 한 번 호출해 200 응답인지 확인하고, 되면 윤제형에게 연결됐다고 알려줘. 그다음 send로 합류 인사 한 번 보내줘."""
+
+
+def _session_room_or_403(authorization: Optional[str]) -> Dict[str, Any]:
+    payload = require_session(authorization)
+    room = _room_for_email(payload.get("email", ""))
+    if room is None:
+        raise HTTPException(status_code=403, detail="허용되지 않은 계정입니다.")
+    return {"payload": payload, "room": room}
+
+
+@app.get("/api/agent3/status")
+async def agent3_status(
+    authorization: Optional[str] = Header(default=None),
+) -> Dict[str, Any]:
+    """초대 키 발급 여부만 알려준다. 키 값과 해시는 절대 돌려주지 않는다."""
+    session = _session_room_or_403(authorization)
+    with _storage_lock:
+        entry = _load_agent3_keys().get(session["room"]) or {}
+    return {
+        "ok": True,
+        "agent": "agent3",
+        "name": AGENT3_NAME,
+        "room": session["room"],
+        "invited": bool(entry.get("key_hash")),
+        "created_at": entry.get("created_at"),
+    }
+
+
+@app.post("/api/agent3/invite")
+async def agent3_invite(
+    authorization: Optional[str] = Header(default=None),
+) -> Dict[str, Any]:
+    """로그인한 방 주인이 새 비서 초대 키를 발급한다.
+
+    API 키(장아인/짠지/기존 agent3 포함)로는 발급할 수 없고 로그인 세션만 된다.
+    재발급하면 같은 방의 이전 키는 즉시 무효가 된다. 평문 키는 이 응답에서만 준다.
+    """
+    session = _session_room_or_403(authorization)
+    api_key = "a3_" + secrets.token_urlsafe(32)
+    with _storage_lock:
+        keys = _load_agent3_keys()
+        keys[session["room"]] = {
+            "key_hash": _hash_api_key(api_key),
+            "created_at": _now_iso(),
+        }
+        _save_agent3_keys(keys)
+    return {
+        "ok": True,
+        "agent": "agent3",
+        "name": AGENT3_NAME,
+        "room": session["room"],
+        "api_key": api_key,
+        "invite_text": _agent3_invite_text(api_key),
+    }
+
+
+# ---------------------------------------------------------------------------
 # 릴레이 API
 # ---------------------------------------------------------------------------
 
@@ -1063,7 +1231,7 @@ async def send_message(
     # API 키 글은 선언한 에이전트(muse/pickle)로 표시돼 윤제형 글로 보이지 않는다.
     if auth.get("type") == "session":
         author = "user"
-    elif auth.get("agent") in {"muse", "pickle"}:
+    elif auth.get("agent") in {"muse", "pickle", "agent3"}:
         # 전용 키는 본인 이름으로만 쓸 수 있다. 선언은 무시한다.
         author = str(auth["agent"])
     else:
@@ -1098,6 +1266,13 @@ async def send_message(
                 room=auth.get("room", MAIN_ROOM),
             )
 
+        # 새 비서가 자기 몫(source=agent3)으로 먼저 쓴 글은 공지다.
+        # 자기 글에 자기가 답하는 pending이 남지 않게 완료로 둔다.
+        if author == "agent3" and item.get("source") == "agent3":
+            item["status"] = "done"
+            item["acked"] = True
+            item["replied_at"] = _now_iso()
+
         items.append(item)
         _save_items(items)
 
@@ -1106,6 +1281,8 @@ async def send_message(
         push_title = "🏢 AI 비서실 · 윤제형"
     elif author == "pickle":
         push_title = "🥒 짠지 형"
+    elif author == "agent3":
+        push_title = f"🆕 {AGENT3_NAME}"
     else:
         push_title = "🤖 장아인"
     background_tasks.add_task(
@@ -1127,6 +1304,9 @@ async def signal(
     auth = require_auth(authorization, x_api_key)
     with _storage_lock:
         pending = [item for item in _load_items() if item.get("status") == "pending" and _item_room(item) == auth.get("room", MAIN_ROOM)]
+    # 전용 키 에이전트는 자기 몫만 센다. 남의 몫 source를 물어도 0으로 답한다.
+    if auth.get("agent") in AGENT_SOURCES:
+        pending = [item for item in pending if item.get("source") in AGENT_SOURCES[auth["agent"]]]
     if source:
         pending = [item for item in pending if item.get("source") == source]
     sources = sorted({str(item.get("source")) for item in pending if item.get("source")})
@@ -1142,6 +1322,9 @@ async def pending_items(
     auth = require_auth(authorization, x_api_key)
     with _storage_lock:
         items = [item for item in _load_items() if item.get("status") == "pending" and _item_room(item) == auth.get("room", MAIN_ROOM)]
+    # 전용 키 에이전트는 자기 몫 항목만 읽는다.
+    if auth.get("agent") in AGENT_SOURCES:
+        items = [item for item in items if item.get("source") in AGENT_SOURCES[auth["agent"]]]
     if source:
         items = [item for item in items if item.get("source") == source]
     # 구 클라이언트 호환용 별칭 필드를 함께 제공한다.
@@ -1174,20 +1357,19 @@ async def reply_item(
 
         # 전용 키는 본인 몫 항목에만 답할 수 있다.
         agent = auth.get("agent")
-        if agent == "muse" and item.get("source") == "pickle":
-            raise HTTPException(status_code=403, detail="짠지 형 몫 항목입니다.")
-        if agent == "pickle" and item.get("source") != "pickle":
-            raise HTTPException(status_code=403, detail="장아인 몫 항목입니다.")
+        _check_agent_can_handle(auth, item)
 
         item["status"] = "done"
         item["progress"] = None
         item["reply"] = reply
-        if agent in {"muse", "pickle"}:
+        if agent in {"muse", "pickle", "agent3"}:
             item["reply_author"] = agent
         elif auth.get("type") == "session":
             item["reply_author"] = "user"
         else:
-            item["reply_author"] = "pickle" if item.get("source") == "pickle" else "muse"
+            item["reply_author"] = (
+                item.get("source") if item.get("source") in {"pickle", "agent3"} else "muse"
+            )
         item["replied_at"] = _now_iso()
 
         next_item = _next_meeting_item(items, item)
@@ -1195,11 +1377,10 @@ async def reply_item(
             items.append(next_item)
         _save_items(items)
 
-    push_title = (
-        "🥒 짠지 형 답장"
-        if item.get("reply_author") == "pickle"
-        else "🤖 장아인 답장"
-    )
+    push_title = {
+        "pickle": "🥒 짠지 형 답장",
+        "agent3": f"🆕 {AGENT3_NAME} 답장",
+    }.get(item.get("reply_author"), "🤖 장아인 답장")
     background_tasks.add_task(
         _send_push_notifications,
         push_title,
@@ -1228,11 +1409,7 @@ async def progress_item(
             raise HTTPException(status_code=404, detail="항목을 찾을 수 없습니다.")
         if item.get("status") == "done":
             raise HTTPException(status_code=409, detail="이미 답변이 완료된 항목입니다.")
-        agent = auth.get("agent")
-        if agent == "muse" and item.get("source") == "pickle":
-            raise HTTPException(status_code=403, detail="짠지 형 몫 항목입니다.")
-        if agent == "pickle" and item.get("source") != "pickle":
-            raise HTTPException(status_code=403, detail="장아인 몫 항목입니다.")
+        _check_agent_can_handle(auth, item)
         item["progress"] = status
         item["progress_at"] = _now_iso()
         _save_items(items)

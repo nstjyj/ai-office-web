@@ -27,6 +27,8 @@
       --pickle-accent: #059669;
       --muse-bg: #EDE9FE;
       --muse-accent: #7C3AED;
+      --agent3-bg: #FEF3C7;
+      --agent3-accent: #D97706;
       --primary: #2563EB;
     }
 
@@ -210,6 +212,59 @@
       background: var(--pickle-bg);
       border-color: var(--pickle-accent);
       color: var(--pickle-accent);
+    }
+
+    .target-pill.active-agent3 {
+      background: var(--agent3-bg);
+      border-color: var(--agent3-accent);
+      color: var(--agent3-accent);
+    }
+
+    /* 새 비서 초대 */
+    .invite-card {
+      border: 1px dashed var(--agent3-accent);
+      border-radius: 14px;
+      padding: 12px;
+      background: #FFFBEB;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .invite-title { font-size: 13px; font-weight: 800; }
+    .invite-desc { font-size: 12px; color: var(--text-sub); line-height: 1.5; }
+    .invite-btn {
+      padding: 10px;
+      border-radius: 12px;
+      border: none;
+      background: var(--agent3-accent);
+      color: #FFFFFF;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .invite-btn:disabled { opacity: 0.55; cursor: default; }
+    .invite-status { font-size: 12px; font-weight: 700; color: var(--agent3-accent); }
+    .invite-status:empty { display: none; }
+    .invite-text {
+      width: 100%;
+      min-height: 150px;
+      padding: 10px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      font-size: 12px;
+      line-height: 1.5;
+      resize: vertical;
+    }
+    .invite-copy-btn {
+      padding: 8px;
+      border-radius: 10px;
+      border: 1px solid var(--agent3-accent);
+      background: var(--surface);
+      color: var(--agent3-accent);
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
     }
 
     .directive-input-row {
@@ -411,6 +466,7 @@
 
     .avatar.pickle { background: var(--pickle-accent); }
     .avatar.muse { background: var(--muse-accent); }
+    .avatar.agent3 { background: var(--agent3-accent); }
 
     .sender-name {
       font-size: 12px;
@@ -452,6 +508,12 @@
 
     .bubble.muse {
       background: var(--muse-bg);
+      color: var(--text);
+      border-bottom-left-radius: 4px;
+    }
+
+    .bubble.agent3 {
+      background: var(--agent3-bg);
       color: var(--text);
       border-bottom-left-radius: 4px;
     }
@@ -597,7 +659,7 @@
   <div id="loginGate">
     <div class="login-card">
       <h1>🏢 AI 비서실</h1>
-      <p>허용된 Google 계정으로 로그인하면<br>장아인 · 피클 AI 통합 비서실에 입장합니다.</p>
+      <p>허용된 Google 계정으로 로그인하면<br>장아인 · 피클 AI · 새 비서 통합 비서실에 입장합니다.</p>
       <div id="g_id_signin_btn"></div>
       <div class="login-error" id="loginError"></div>
     </div>
@@ -625,6 +687,15 @@
         <div class="target-row">
           <button class="target-pill active-muse" id="targetMuseBtn" onclick="setTarget('web')">🟣 장아인</button>
           <button class="target-pill" id="targetPickleBtn" onclick="setTarget('pickle')">🟢 피클 AI</button>
+          <button class="target-pill" id="targetAgent3Btn" onclick="setTarget('agent3')">🟠 새 비서</button>
+        </div>
+        <div class="invite-card" id="inviteCard">
+          <div class="invite-title">🆕 새 비서 초대</div>
+          <div class="invite-desc">버튼 한 번이면 전용 키가 든 안내문이 복사돼요. 새 AI에게 그대로 붙여넣으면 연결됩니다. 재발급하면 이전 키는 바로 무효가 돼요.</div>
+          <button class="invite-btn" id="inviteBtn" onclick="issueAgent3Invite(this)">초대 키 발급하고 안내문 복사</button>
+          <div class="invite-status" id="inviteStatus"></div>
+          <textarea class="invite-text" id="inviteText" readonly style="display:none" onclick="this.select()"></textarea>
+          <button class="invite-copy-btn" id="inviteCopyBtn" style="display:none" onclick="copyInviteText(this)">📋 안내문 다시 복사</button>
         </div>
         <div class="file-chips" id="directiveFileChips"></div>
         <div class="upload-status" id="directiveUploadStatus"></div>
@@ -680,6 +751,25 @@
     const cfg = window.AI_OFFICE_CONFIG || {};
     const BASE_URL = (cfg.RELAY_BASE_URL || "").replace(/\/+$/, "");
 
+    /* 세 번째 비서 표시 이름. 이름이 정해지면 여기 한곳만 바꾸면 된다. */
+    const AGENT3_NAME = "새 비서";
+    const AGENT_META = {
+      user: { name: "윤제형", cls: "user", avatar: "윤" },
+      muse: { name: "장아인", cls: "muse", avatar: "M" },
+      pickle: { name: "짠지 형", cls: "pickle", avatar: "P" },
+      agent3: { name: AGENT3_NAME, cls: "agent3", avatar: "🆕" },
+      system: { name: "자동 회의", cls: "muse", avatar: "🤝" },
+    };
+    /* source(누구 몫인지) -> 담당 비서 */
+    function agentOfSource(source) {
+      return { pickle: "pickle", agent3: "agent3" }[source] || "muse";
+    }
+    function metaOfSource(source) { return AGENT_META[agentOfSource(source)]; }
+    function metaOfReply(item) {
+      return AGENT_META[item.reply_author || agentOfSource(item.source)] || AGENT_META.muse;
+    }
+    let agent3Invited = false;
+
     let selectedTarget = "web";
     let hiddenIds = new Set();
     let directiveTimer = null;
@@ -691,6 +781,10 @@
     }
 
     function logout(msg) {
+      const inviteTextEl = document.getElementById("inviteText");
+      if (inviteTextEl) { inviteTextEl.value = ""; inviteTextEl.style.display = "none"; }
+      const inviteCopyBtn = document.getElementById("inviteCopyBtn");
+      if (inviteCopyBtn) inviteCopyBtn.style.display = "none";
       localStorage.removeItem("ai_office_token");
       localStorage.removeItem("ai_office_email");
       if (directiveTimer) clearInterval(directiveTimer);
@@ -759,6 +853,7 @@
       document.getElementById("userEmailLabel").innerText = localStorage.getItem("ai_office_email") || "";
       initComposerState();
       initPush();
+      refreshAgent3InviteStatus();
       pollDirectives();
       pollFeed();
       if (directiveTimer) clearInterval(directiveTimer);
@@ -872,8 +967,60 @@
       selectedTarget = target;
       const mBtn = document.getElementById("targetMuseBtn");
       const pBtn = document.getElementById("targetPickleBtn");
+      const aBtn = document.getElementById("targetAgent3Btn");
       mBtn.className = target === "web" ? "target-pill active-muse" : "target-pill";
       pBtn.className = target === "pickle" ? "target-pill active-pickle" : "target-pill";
+      if (aBtn) aBtn.className = target === "agent3" ? "target-pill active-agent3" : "target-pill";
+    }
+
+    /* 새 비서 초대: 로그인 세션으로 키 발급 -> 안내문 복사 (실패하면 수동 복사 영역 표시) */
+    async function refreshAgent3InviteStatus() {
+      try {
+        const data = await apiFetch("/api/agent3/status");
+        agent3Invited = Boolean(data.invited);
+        const btn = document.getElementById("inviteBtn");
+        if (btn && agent3Invited) btn.innerText = "초대 키 재발급하고 안내문 복사";
+      } catch (e) { /* 옛 서버면 조용히 넘어간다 */ }
+    }
+
+    async function issueAgent3Invite(btn) {
+      if (agent3Invited && !confirm("새 키를 발급하면 이전 초대 키는 바로 무효가 돼요. 계속할까요?")) return;
+      const statusEl = document.getElementById("inviteStatus");
+      const textEl = document.getElementById("inviteText");
+      const copyBtn = document.getElementById("inviteCopyBtn");
+      btn.disabled = true;
+      statusEl.innerText = "발급 중…";
+      try {
+        const data = await apiFetch("/api/agent3/invite", { method: "POST", body: "{}" });
+        agent3Invited = true;
+        btn.innerText = "초대 키 재발급하고 안내문 복사";
+        textEl.value = data.invite_text || "";
+        textEl.style.display = "block";
+        copyBtn.style.display = "block";
+        const copied = await copyText(textEl.value, null);
+        if (copied) {
+          statusEl.innerText = "✅ 안내문이 복사됐어요. 새 AI에게 그대로 붙여넣어 주세요.";
+        } else {
+          statusEl.innerText = "자동 복사가 안 됐어요. 아래 글을 길게 눌러 전체 복사해 주세요.";
+          textEl.focus();
+          textEl.select();
+        }
+      } catch (e) {
+        statusEl.innerText = "발급 실패: " + e.message;
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    async function copyInviteText(btn) {
+      const textEl = document.getElementById("inviteText");
+      const statusEl = document.getElementById("inviteStatus");
+      const copied = await copyText(textEl.value, btn);
+      if (!copied) {
+        statusEl.innerText = "자동 복사가 안 됐어요. 위 글을 길게 눌러 전체 복사해 주세요.";
+        textEl.focus();
+        textEl.select();
+      }
     }
 
     /* 파일·사진 첨부 */
@@ -993,8 +1140,10 @@
     }
 
     async function copyText(text, btn) {
+      let copied = false;
       try {
         await navigator.clipboard.writeText(text);
+        copied = true;
       } catch (e) {
         const ta = document.createElement("textarea");
         ta.value = text;
@@ -1002,10 +1151,11 @@
         ta.style.opacity = "0";
         document.body.appendChild(ta);
         ta.select();
-        document.execCommand("copy");
+        try { copied = document.execCommand("copy"); } catch (err) { copied = false; }
         ta.remove();
       }
-      flashBtn(btn, "복사됨 ✓");
+      if (copied) flashBtn(btn, "복사됨 ✓");
+      return copied;
     }
 
     async function shareText(title, text, btn) {
@@ -1042,7 +1192,7 @@
       const author = item.author
         || (/^\[(?:장짠지|피클(?:\s*AI)?)\]/.test(raw) ? "pickle"
           : /^\[(?:아인슈타인|아인이|메타\s*뮤즈)\]/.test(raw) ? "muse" : "user");
-      return { user: "윤제형", muse: "장아인", pickle: "짠지 형", system: "자동 회의" }[author] || "윤제형";
+      return (AGENT_META[author] || AGENT_META.user).name;
     }
 
     function cleanMessageText(item) {
@@ -1060,8 +1210,7 @@
           parts.push(`${authorNameOf(item)}\n${cleanMessageText(item)}`);
         }
         if (item.status === "done" && item.reply) {
-          const isPickle = (item.reply_author || (item.source === "pickle" ? "pickle" : "muse")) === "pickle";
-          parts.push(`${isPickle ? "짠지 형" : "장아인"}\n${item.reply}`);
+          parts.push(`${metaOfReply(item).name}\n${item.reply}`);
         }
       });
       if (!parts.length) { flashBtn(btn, "글 없음"); return; }
@@ -1081,12 +1230,14 @@
           if (isDone && !item.acked) toAck.push(item.id);
           const card = document.createElement("div");
           card.className = "directive-card";
-          const who = item.source === "pickle" ? "🟢 피클 AI" : "🟣 장아인";
+          const who = { pickle: "🟢 피클 AI", agent3: `🟠 ${AGENT3_NAME}` }[item.source] || "🟣 장아인";
           const stateText = isDone
             ? (item.acked ? "확인됨" : "새 답변")
             : `⏳ ${escapeHtml(item.progress || "대기 중")}`;
           const answerHtml = isDone
-            ? `<div class="directive-a">${escapeHtml(item.reply || "")}</div>`
+            ? (item.reply
+              ? `<div class="directive-a">${escapeHtml(item.reply)}</div>`
+              : `<div class="directive-a">📣 공지 글</div>`)
             : `<div class="directive-a">⏳ ${escapeHtml(item.progress || "대기 중")}…</div>`;
           card.innerHTML = `
             <div class="directive-meta">
@@ -1096,7 +1247,7 @@
             <div class="directive-q">Q. ${escapeHtml(item.message)}</div>
             ${answerHtml}
           `;
-          const shareName = item.source === "pickle" ? "짠지 형" : "장아인";
+          const shareName = metaOfReply(item).name;
           const shareBody = isDone && item.reply
             ? `Q. ${item.message}\n\n${shareName}\n${item.reply}`
             : `Q. ${item.message}`;
@@ -1216,12 +1367,7 @@
           const author = item.author
             || (/^\[(?:장짠지|피클(?:\s*AI)?)\]/.test(rawMessage) ? "pickle"
               : /^\[(?:아인슈타인|아인이|메타\s*뮤즈)\]/.test(rawMessage) ? "muse" : "user");
-          const authorMeta = {
-            user: { name: "윤제형", cls: "user", avatar: "윤" },
-            muse: { name: "장아인", cls: "muse", avatar: "M" },
-            pickle: { name: "짠지 형", cls: "pickle", avatar: "P" },
-            system: { name: "자동 회의", cls: "muse", avatar: "🤝" },
-          }[author] || { name: "윤제형", cls: "user", avatar: "윤" };
+          const authorMeta = AGENT_META[author] || AGENT_META.user;
 
           if (!isMeeting || item.turn_index === 1) {
             // 1턴은 머리말 떼고 주제 원문만 표시. 글쓴이에 따라 쪽과 이름을 나눈다.
@@ -1251,7 +1397,7 @@
             area.appendChild(row);
           } else {
             // 2턴 이후 중계문은 가운데 한 줄 배지로 접기
-            const targetLabel = item.source === "pickle" ? "피클AI" : "장아인";
+            const targetLabel = { pickle: "피클AI", agent3: AGENT3_NAME }[item.source] || "장아인";
             const relay = document.createElement("div");
             relay.className = "relay-badge";
             relay.dataset.id = item.id;
@@ -1260,10 +1406,10 @@
           }
 
           if (item.status === "pending") {
-            const isPickle = item.source === "pickle";
-            const cls = isPickle ? "pickle" : "muse";
-            const avatarChar = isPickle ? "P" : "M";
-            const nameText = isPickle ? "짠지 형" : "장아인";
+            const meta = metaOfSource(item.source);
+            const cls = meta.cls;
+            const avatarChar = meta.avatar;
+            const nameText = meta.name;
             const aiRow = document.createElement("div");
             aiRow.className = "msg-row ai";
             aiRow.dataset.id = item.id;
@@ -1279,10 +1425,10 @@
           }
 
           if (item.status === "done" && item.reply) {
-            const isPickle = (item.reply_author || (item.source === "pickle" ? "pickle" : "muse")) === "pickle";
-            const cls = isPickle ? "pickle" : "muse";
-            const avatarChar = isPickle ? "P" : "M";
-            const nameText = isPickle ? "짠지 형" : "장아인";
+            const meta = metaOfReply(item);
+            const cls = meta.cls;
+            const avatarChar = meta.avatar;
+            const nameText = meta.name;
 
             const aiRow = document.createElement("div");
             aiRow.className = "msg-row ai";

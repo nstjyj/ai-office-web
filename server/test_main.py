@@ -24,6 +24,8 @@ def client(tmp_path, monkeypatch):
     monkeypatch.delenv("RELAY_MUSE_KEY", raising=False)
     monkeypatch.delenv("RELAY_PICKLE_KEY", raising=False)
     monkeypatch.delenv("FAMILY_ROOMS_JSON", raising=False)
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    main._kv_cache.clear()
     monkeypatch.setenv("GOOGLE_CLIENT_ID", "test-google-client-id")
     monkeypatch.setenv("ALLOWED_EMAILS", "owner@example.com, second@example.com")
     monkeypatch.setenv("SESSION_SECRET", "test-session-secret")
@@ -41,7 +43,13 @@ def session_headers(email="owner@example.com"):
 def test_health(client):
     response = client.get("/health")
     assert response.status_code == 200
-    assert response.json() == {"status": "ok", "storage": "file", "keys": "shared", "rooms": 1}
+    assert response.json() == {
+        "status": "ok",
+        "storage": "file",
+        "keys": "shared",
+        "rooms": 1,
+        "agent3_invite": True,
+    }
 
 
 def test_auth_rejected_without_credentials(client):
@@ -572,3 +580,208 @@ def test_family_rooms_isolated(client, monkeypatch):
                         lambda t: {"email": "bro@example.com", "email_verified": True, "name": "형"})
     r = client.post("/api/auth/google", json={"id_token": "x"})
     assert r.status_code == 200 and r.json()["room"] == "brother"
+
+
+def _issue_agent3(client, email="owner@example.com"):
+    response = client.post("/api/agent3/invite", headers=session_headers(email))
+    assert response.status_code == 200
+    return response.json()
+
+
+def test_agent3_invite_requires_login_session(client, monkeypatch):
+    # 인증 없음 / API 키만으로는 발급 불가 (장아인·짠지 전용 키 포함)
+    assert client.post("/api/agent3/invite").status_code == 401
+    assert client.post("/api/agent3/invite", headers=API_HEADERS).status_code == 401
+    monkeypatch.setenv("RELAY_MUSE_KEY", "test-muse-key")
+    monkeypatch.setenv("RELAY_PICKLE_KEY", "test-pickle-key")
+    assert client.post(
+        "/api/agent3/invite", headers={"X-API-Key": "test-muse-key"}
+    ).status_code == 401
+    assert client.post(
+        "/api/agent3/invite", headers={"Authorization": "Bearer test-pickle-key"}
+    ).status_code == 401
+    assert client.get("/api/agent3/status").status_code == 401
+    # 허용되지 않은 계정 세션도 불가
+    assert client.post(
+        "/api/agent3/invite", headers=session_headers("stranger@example.com")
+    ).status_code == 403
+
+
+def test_agent3_invite_issue_and_flow(client):
+    status = client.get("/api/agent3/status", headers=session_headers()).json()
+    assert status["invited"] is False and status["name"] == "새 비서"
+
+    issued = _issue_agent3(client)
+    api_key = issued["api_key"]
+    assert issued["agent"] == "agent3" and issued["room"] == "main"
+    invite_text = issued["invite_text"]
+    assert api_key in invite_text
+    assert "https://ai-office-relay-rwd9.onrender.com" in invite_text
+    assert "signal?source=agent3" in invite_text
+    assert "pending?source=agent3" in invite_text
+    assert "/api/muse-chat/reply" in invite_text
+    assert "X-API-Key" in invite_text and "60초" in invite_text
+
+    # 저장소에는 평문 키가 없고 해시만 있다. status도 키/해시를 주지 않는다.
+    stored_text = main._agent3_keys_path().read_text(encoding="utf-8")
+    assert api_key not in stored_text
+    assert main._hash_api_key(api_key) in stored_text
+    status = client.get("/api/agent3/status", headers=session_headers()).json()
+    assert status["invited"] is True
+    assert api_key not in str(status) and main._hash_api_key(api_key) not in str(status)
+
+    agent3_headers = {"X-API-Key": api_key}
+    # 윤제형이 새 비서에게 지시
+    item = client.post(
+        "/api/muse-chat/send",
+        headers=session_headers(),
+        json={"message": "새 비서, 자기소개해줘", "source": "agent3"},
+    ).json()["item"]
+    assert item["source"] == "agent3" and item["author"] == "user"
+
+    signal = client.get(
+        "/api/muse-chat/signal", headers=agent3_headers, params={"source": "agent3"}
+    ).json()
+    assert signal == {"has_pending": True, "count": 1, "sources": ["agent3"]}
+    pending = client.get(
+        "/api/muse-chat/pending", headers=agent3_headers, params={"source": "agent3"}
+    ).json()["items"]
+    assert [value["id"] for value in pending] == [item["id"]]
+
+    progress = client.post(
+        "/api/muse-chat/progress",
+        headers=agent3_headers,
+        json={"id": item["id"], "status": "-하는중-"},
+    )
+    assert progress.status_code == 200
+
+    replied = client.post(
+        "/api/muse-chat/reply",
+        headers=agent3_headers,
+        json={"id": item["id"], "reply": "안녕 윤제형, 새 비서야."},
+    ).json()["item"]
+    assert replied["status"] == "done" and replied["reply_author"] == "agent3"
+
+    # 먼저 쓴 글은 author가 agent3로 고정되고(선언 무시), 공지로 완료 처리된다.
+    announced = client.post(
+        "/api/muse-chat/send",
+        headers=agent3_headers,
+        json={"message": "합류했어", "source": "agent3", "author": "muse"},
+    ).json()["item"]
+    assert announced["author"] == "agent3"
+    assert announced["status"] == "done" and announced["acked"] is True
+    # 공지가 자기 pending으로 남지 않는다.
+    assert client.get(
+        "/api/muse-chat/signal", headers=agent3_headers
+    ).json()["count"] == 0
+
+
+def test_agent3_cannot_touch_others_and_vice_versa(client, monkeypatch):
+    monkeypatch.setenv("RELAY_MUSE_KEY", "test-muse-key")
+    monkeypatch.setenv("RELAY_PICKLE_KEY", "test-pickle-key")
+    muse_headers = {"X-API-Key": "test-muse-key"}
+    pickle_headers = {"X-API-Key": "test-pickle-key"}
+    agent3_headers = {"X-API-Key": _issue_agent3(client)["api_key"]}
+
+    items = {}
+    for source in ("web", "agent-room", "pickle", "agent3"):
+        items[source] = client.post(
+            "/api/muse-chat/send",
+            headers=session_headers(),
+            json={"message": f"{source} 몫", "source": source},
+        ).json()["item"]
+
+    # 새 비서는 자기 몫만 보고 답한다.
+    assert client.get(
+        "/api/muse-chat/signal", headers=agent3_headers
+    ).json() == {"has_pending": True, "count": 1, "sources": ["agent3"]}
+    assert client.get(
+        "/api/muse-chat/pending", headers=agent3_headers, params={"source": "web"}
+    ).json()["items"] == []
+    for source in ("web", "agent-room", "pickle"):
+        assert client.post(
+            "/api/muse-chat/reply",
+            headers=agent3_headers,
+            json={"id": items[source]["id"], "reply": "끼어들기"},
+        ).status_code == 403
+        assert client.post(
+            "/api/muse-chat/progress",
+            headers=agent3_headers,
+            json={"id": items[source]["id"], "status": "-하는중-"},
+        ).status_code == 403
+
+    # 장아인/짠지도 새 비서 몫을 침범할 수 없다.
+    for headers in (muse_headers, pickle_headers):
+        assert client.post(
+            "/api/muse-chat/reply",
+            headers=headers,
+            json={"id": items["agent3"]["id"], "reply": "끼어들기"},
+        ).status_code == 403
+        assert client.get(
+            "/api/muse-chat/pending", headers=headers, params={"source": "agent3"}
+        ).json()["items"] == []
+    # 장아인 signal은 자기 몫(web+agent-room)만 센다.
+    assert client.get("/api/muse-chat/signal", headers=muse_headers).json()["count"] == 2
+    assert client.get("/api/muse-chat/signal", headers=pickle_headers).json()["count"] == 1
+
+    # 본인 몫은 정상 동작한다.
+    assert client.post(
+        "/api/muse-chat/reply",
+        headers=agent3_headers,
+        json={"id": items["agent3"]["id"], "reply": "내 몫 답장"},
+    ).status_code == 200
+
+
+def test_agent3_reissue_invalidates_old_key(client):
+    first = _issue_agent3(client)["api_key"]
+    assert client.get(
+        "/api/muse-chat/signal", headers={"X-API-Key": first}
+    ).status_code == 200
+    second = _issue_agent3(client)["api_key"]
+    assert second != first
+    assert client.get(
+        "/api/muse-chat/signal", headers={"X-API-Key": first}
+    ).status_code == 401
+    assert client.get(
+        "/api/muse-chat/signal", headers={"X-API-Key": second}
+    ).status_code == 200
+    # 기존 agent3 키로도 재발급은 불가하다.
+    assert client.post(
+        "/api/agent3/invite", headers={"X-API-Key": second}
+    ).status_code == 401
+
+
+def test_agent3_family_room_isolated(client, monkeypatch):
+    import json as _json
+
+    monkeypatch.setenv("FAMILY_ROOMS_JSON", _json.dumps([
+        {"id": "dad", "emails": ["dad@example.com"], "muse_key": "dad-muse", "pickle_key": "dad-pickle"},
+    ]))
+    dad_key = _issue_agent3(client, "dad@example.com")["api_key"]
+    main_key = _issue_agent3(client)["api_key"]
+    assert dad_key != main_key
+
+    main_item = client.post(
+        "/api/muse-chat/send",
+        headers=session_headers(),
+        json={"message": "윤제형 방 새 비서 몫", "source": "agent3"},
+    ).json()["item"]
+    # 아빠 방 새 비서 키로는 윤제형 방 항목이 보이지도, 답할 수도 없다.
+    assert client.get(
+        "/api/muse-chat/signal", headers={"X-API-Key": dad_key}
+    ).json()["count"] == 0
+    assert client.post(
+        "/api/muse-chat/reply",
+        headers={"X-API-Key": dad_key},
+        json={"id": main_item["id"], "reply": "x"},
+    ).status_code == 404
+    assert client.post(
+        "/api/muse-chat/reply",
+        headers={"X-API-Key": main_key},
+        json={"id": main_item["id"], "reply": "윤제형 방 답장"},
+    ).status_code == 200
+    # 아빠 방 재발급이 윤제형 방 키를 무효화하지 않는다.
+    _issue_agent3(client, "dad@example.com")
+    assert client.get(
+        "/api/muse-chat/signal", headers={"X-API-Key": main_key}
+    ).status_code == 200
