@@ -932,10 +932,14 @@
       <div class="directive-wrap">
         <div style="font-size:12px;font-weight:800;color:var(--text-sub);margin-bottom:8px">✅ 할 일 (눌러서 대기 → 진행 중 → 완료)</div>
         <div class="directive-list" id="taskList" style="margin-bottom:14px"></div>
-        <div class="directive-input-row" style="margin-bottom:16px">
+        <div class="directive-input-row" style="margin-bottom:6px">
           <button class="mini-btn" id="taskOwnerBtn" onclick="cycleTaskOwner()">🙋 윤제형</button>
           <input type="text" id="taskInput" placeholder="새 할 일 추가..." onkeydown="if(event.key==='Enter') addTask()" />
           <button class="send-btn" onclick="addTask()">추가</button>
+        </div>
+        <div class="directive-input-row" style="margin-bottom:16px;align-items:center">
+          <span style="font-size:12px;font-weight:800;color:var(--text-sub)">⏰ 기한</span>
+          <input type="datetime-local" id="taskDueInput" style="flex:1" />
         </div>
         <div style="font-size:12px;font-weight:800;color:var(--text-sub);margin-bottom:8px">결과 요약 (최근 순)</div>
         <div class="directive-list" id="summaryList"></div>
@@ -1294,9 +1298,13 @@
         card.className = "directive-card";
         card.style.cursor = "pointer";
         if (task.status === "done") card.style.opacity = "0.55";
+        const due = task.due_at ? new Date(task.due_at) : null;
+        const overdue = due && task.status !== "done" && due.getTime() < Date.now();
+        const dueText = due ? `⏰ ${formatMsgTime(task.due_at)}까지${overdue ? " · 지남!" : ""}` : "";
         card.innerHTML = `
           <div class="directive-meta"><span>${owner.label}</span><span>${label}</span></div>
           <div class="directive-q" style="${task.status === "done" ? "text-decoration:line-through" : ""}">${icon} ${escapeHtml(task.title)}</div>
+          ${dueText ? `<div style="font-size:12px;font-weight:800;color:${overdue ? "#DC2626" : "var(--text-sub)"};margin-top:4px">${dueText}</div>` : ""}
         `;
         card.onclick = async () => {
           const next = { todo: "doing", doing: "done", done: "todo" }[task.status] || "doing";
@@ -1314,10 +1322,13 @@
       const title = inp.value.trim();
       if (!title) return;
       inp.value = "";
+      const dueEl = document.getElementById("taskDueInput");
+      const dueAt = dueEl && dueEl.value ? new Date(dueEl.value).toISOString() : null;
+      if (dueEl) dueEl.value = "";
       try {
         await apiFetch("/api/tasks", {
           method: "POST",
-          body: JSON.stringify({ title, owner: TASK_OWNERS[taskOwnerIdx].key })
+          body: JSON.stringify({ title, owner: TASK_OWNERS[taskOwnerIdx].key, due_at: dueAt })
         });
         pollTasks();
       } catch (e) { alert(e.message); }

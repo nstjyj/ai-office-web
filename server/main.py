@@ -856,6 +856,7 @@ class PairRedeemRequest(BaseModel):
 class TaskCreateRequest(BaseModel):
     title: str = Field(min_length=1, max_length=200)
     owner: Literal["user", "pickle", "muse", "agent3"] = "user"
+    due_at: Optional[str] = Field(default=None, max_length=40)
 
 
 class TaskStatusRequest(BaseModel):
@@ -1305,6 +1306,7 @@ async def tasks_create(
         "id": uuid.uuid4().hex[:12],
         "title": body.title.strip(),
         "owner": body.owner,
+        "due_at": body.due_at,
         "status": "todo",
         "created_at": _now_iso(),
         "updated_at": _now_iso(),
