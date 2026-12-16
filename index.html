@@ -930,7 +930,14 @@
     <!-- Tab 3: 결과 요약 -->
     <div id="panel-summary" class="tab-panel">
       <div class="directive-wrap">
-        <div style="font-size:12px;font-weight:800;color:var(--text-sub);margin-bottom:8px">질문별 결과 요약 (최근 순)</div>
+        <div style="font-size:12px;font-weight:800;color:var(--text-sub);margin-bottom:8px">✅ 할 일 (눌러서 대기 → 진행 중 → 완료)</div>
+        <div class="directive-list" id="taskList" style="margin-bottom:14px"></div>
+        <div class="directive-input-row" style="margin-bottom:16px">
+          <button class="mini-btn" id="taskOwnerBtn" onclick="cycleTaskOwner()">🙋 윤제형</button>
+          <input type="text" id="taskInput" placeholder="새 할 일 추가..." onkeydown="if(event.key==='Enter') addTask()" />
+          <button class="send-btn" onclick="addTask()">추가</button>
+        </div>
+        <div style="font-size:12px;font-weight:800;color:var(--text-sub);margin-bottom:8px">결과 요약 (최근 순)</div>
         <div class="directive-list" id="summaryList"></div>
       </div>
     </div>
@@ -1223,7 +1230,7 @@
       document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === name));
       document.querySelectorAll(".tab-panel").forEach(p => p.classList.remove("active"));
       document.getElementById(`panel-${name}`).classList.add("active");
-      if (name === "directive" || name === "summary") pollDirectives();
+      if (name === "directive" || name === "summary") { pollDirectives(); pollTasks(); }
       if (name === "room") {
         // 채팅방에 들어오면 최근 글이 먼저 보이게 맨 아래로 간다.
         forceScrollBottom = true;
@@ -1251,6 +1258,70 @@
         if (next >= 0 && next < TAB_ORDER.length) switchTab(TAB_ORDER[next]);
       }, { passive: true });
     })();
+
+    /* 할 일 체크리스트: 대기 → 진행 중 → 완료 순환 */
+    const TASK_OWNERS = [
+      { key: "user", label: "🙋 윤제형" },
+      { key: "pickle", label: "🥒 짠지 형" },
+      { key: "muse", label: "🟣 장아인" },
+      { key: "agent3", label: "🐦 버드" },
+    ];
+    let taskOwnerIdx = 0;
+
+    function cycleTaskOwner() {
+      taskOwnerIdx = (taskOwnerIdx + 1) % TASK_OWNERS.length;
+      document.getElementById("taskOwnerBtn").innerText = TASK_OWNERS[taskOwnerIdx].label;
+    }
+
+    async function pollTasks() {
+      try {
+        const data = await apiFetch("/api/tasks");
+        renderTasks(data.tasks || []);
+      } catch (e) { /* 구 서버면 조용히 넘어간다 */ }
+    }
+
+    function renderTasks(tasks) {
+      const listEl = document.getElementById("taskList");
+      if (!listEl) return;
+      const order = { doing: 0, todo: 1, done: 2 };
+      const sorted = [...tasks].sort((a, b) => (order[a.status] - order[b.status]) || String(b.updated_at).localeCompare(String(a.updated_at)));
+      listEl.innerHTML = sorted.length ? "" : '<div class="directive-card">할 일이 없어요 🎉</div>';
+      sorted.forEach(task => {
+        const owner = TASK_OWNERS.find(o => o.key === task.owner) || TASK_OWNERS[0];
+        const icon = { todo: "⬜", doing: "🔄", done: "✅" }[task.status] || "⬜";
+        const label = { todo: "대기", doing: "진행 중", done: "완료" }[task.status] || "대기";
+        const card = document.createElement("div");
+        card.className = "directive-card";
+        card.style.cursor = "pointer";
+        if (task.status === "done") card.style.opacity = "0.55";
+        card.innerHTML = `
+          <div class="directive-meta"><span>${owner.label}</span><span>${label}</span></div>
+          <div class="directive-q" style="${task.status === "done" ? "text-decoration:line-through" : ""}">${icon} ${escapeHtml(task.title)}</div>
+        `;
+        card.onclick = async () => {
+          const next = { todo: "doing", doing: "done", done: "todo" }[task.status] || "doing";
+          try {
+            await apiFetch(`/api/tasks/${task.id}/status`, { method: "POST", body: JSON.stringify({ status: next }) });
+            pollTasks();
+          } catch (e) { alert(e.message); }
+        };
+        listEl.appendChild(card);
+      });
+    }
+
+    async function addTask() {
+      const inp = document.getElementById("taskInput");
+      const title = inp.value.trim();
+      if (!title) return;
+      inp.value = "";
+      try {
+        await apiFetch("/api/tasks", {
+          method: "POST",
+          body: JSON.stringify({ title, owner: TASK_OWNERS[taskOwnerIdx].key })
+        });
+        pollTasks();
+      } catch (e) { alert(e.message); }
+    }
 
     /* 결과 요약방: 장아인이 올린 요약 글(source=summary)만 최신순으로 */
     function renderSummary(allItems) {

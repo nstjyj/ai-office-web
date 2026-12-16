@@ -372,6 +372,32 @@ def _save_pair_codes(codes: Dict[str, Dict[str, Any]]) -> None:
         _atomic_write_json(_pair_codes_path(), codes)
 
 
+# ---------------------------------------------------------------------------
+# 부탁/작업 체크리스트: 방마다 목록, 상태는 todo/doing/done
+# ---------------------------------------------------------------------------
+
+
+def _tasks_path() -> Path:
+    return _data_dir() / "tasks.json"
+
+
+def _load_tasks() -> Dict[str, List[Dict[str, Any]]]:
+    if _db_enabled():
+        data = _kv_get("tasks") or {}
+    else:
+        data = _read_json(_tasks_path(), {})
+    if not isinstance(data, dict):
+        return {}
+    return {str(k): v for k, v in data.items() if isinstance(v, list)}
+
+
+def _save_tasks(tasks: Dict[str, List[Dict[str, Any]]]) -> None:
+    if _db_enabled():
+        _kv_set("tasks", tasks)
+    else:
+        _atomic_write_json(_tasks_path(), tasks)
+
+
 def _agent3_room_for_key(x_api_key: Optional[str]) -> Optional[str]:
     """agent3 자격증명(기존 API 키 또는 수신함 세션 토큰)이 어느 방 것인지 반환한다."""
     if not x_api_key:
@@ -827,6 +853,15 @@ class PairRedeemRequest(BaseModel):
     code: str = Field(min_length=6, max_length=6)
 
 
+class TaskCreateRequest(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    owner: Literal["user", "pickle", "muse", "agent3"] = "user"
+
+
+class TaskStatusRequest(BaseModel):
+    status: Literal["todo", "doing", "done"]
+
+
 class SendRequest(BaseModel):
     message: str = Field(min_length=1, max_length=4000)
     source: Source = "web"
@@ -1245,6 +1280,60 @@ async def pair_code_redeem(body: PairRedeemRequest) -> Dict[str, Any]:
         "room": entry.get("room"),
         "expires_in": PAIR_SESSION_TTL_SECONDS,
     }
+
+
+@app.get("/api/tasks")
+async def tasks_list(
+    authorization: Optional[str] = Header(default=None),
+    x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
+) -> Dict[str, Any]:
+    auth = require_auth(authorization, x_api_key)
+    with _storage_lock:
+        tasks = _load_tasks().get(auth.get("room", MAIN_ROOM), [])
+    return {"ok": True, "tasks": tasks}
+
+
+@app.post("/api/tasks")
+async def tasks_create(
+    body: TaskCreateRequest,
+    authorization: Optional[str] = Header(default=None),
+    x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
+) -> Dict[str, Any]:
+    auth = require_auth(authorization, x_api_key)
+    room = auth.get("room", MAIN_ROOM)
+    task = {
+        "id": uuid.uuid4().hex[:12],
+        "title": body.title.strip(),
+        "owner": body.owner,
+        "status": "todo",
+        "created_at": _now_iso(),
+        "updated_at": _now_iso(),
+    }
+    with _storage_lock:
+        all_tasks = _load_tasks()
+        all_tasks.setdefault(room, []).append(task)
+        _save_tasks(all_tasks)
+    return {"ok": True, "task": task}
+
+
+@app.post("/api/tasks/{task_id}/status")
+async def tasks_set_status(
+    task_id: str,
+    body: TaskStatusRequest,
+    authorization: Optional[str] = Header(default=None),
+    x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
+) -> Dict[str, Any]:
+    auth = require_auth(authorization, x_api_key)
+    room = auth.get("room", MAIN_ROOM)
+    with _storage_lock:
+        all_tasks = _load_tasks()
+        for task in all_tasks.get(room, []):
+            if task.get("id") == task_id:
+                task["status"] = body.status
+                task["updated_at"] = _now_iso()
+                _save_tasks(all_tasks)
+                return {"ok": True, "task": task}
+    raise HTTPException(status_code=404, detail="작업을 찾을 수 없습니다.")
 
 
 # ---------------------------------------------------------------------------

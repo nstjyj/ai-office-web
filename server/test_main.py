@@ -1044,3 +1044,28 @@ def test_summary_post_is_done_notice(client):
     item = sent.json()["item"]
     assert item["source"] == "summary"
     assert item["status"] == "done"
+
+
+def test_tasks_checklist_flow(client):
+    created = client.post(
+        "/api/tasks", headers=session_headers(),
+        json={"title": "영입 대상 고르기", "owner": "user"},
+    )
+    assert created.status_code == 200
+    task = created.json()["task"]
+    assert task["status"] == "todo"
+
+    doing = client.post(
+        f"/api/tasks/{task['id']}/status", headers=API_HEADERS,
+        json={"status": "doing"},
+    )
+    assert doing.json()["task"]["status"] == "doing"
+
+    done = client.post(
+        f"/api/tasks/{task['id']}/status", headers=session_headers(),
+        json={"status": "done"},
+    )
+    assert done.json()["task"]["status"] == "done"
+
+    listed = client.get("/api/tasks", headers=session_headers()).json()["tasks"]
+    assert any(t["id"] == task["id"] and t["status"] == "done" for t in listed)
