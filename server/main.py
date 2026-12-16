@@ -37,6 +37,7 @@ import os
 import re
 import secrets
 import struct
+import urllib.request
 import threading
 import time
 import uuid
@@ -1323,6 +1324,29 @@ async def badge_96() -> Response:
 async def apple_touch_icon() -> Response:
     return _icon_response(180)
 
+
+
+@app.post("/api/wake")
+async def wake_agents(request: Request) -> Dict[str, Any]:
+    """긴급 참여: GitHub 워크플로를 즉시 깨운다. GITHUB_TOKEN 환경변수가 필요하다."""
+    auth = _require_auth(request)
+    token = _env("GITHUB_TOKEN")
+    if not token:
+        raise HTTPException(status_code=501, detail="GITHUB_TOKEN이 아직 설정되지 않았어요.")
+    results = {}
+    for wf in ("gemini-worker.yml", "groq-worker.yml", "openrouter-worker.yml"):
+        req = urllib.request.Request(
+            f"https://api.github.com/repos/nstjyj/ai-office-web/actions/workflows/{wf}/dispatches",
+            method="POST",
+            data=json.dumps({"ref": "main"}).encode(),
+            headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json", "Content-Type": "application/json"},
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=20) as r:
+                results[wf] = r.status
+        except Exception as e:
+            results[wf] = str(e)
+    return {"ok": True, "results": results}
 
 @app.get("/health")
 async def health() -> Dict[str, Any]:

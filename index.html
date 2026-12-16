@@ -12,7 +12,13 @@
   <link rel="icon" type="image/png" sizes="192x192" href="https://ai-office-relay-rwd9.onrender.com/icon-192.png" />
   <link rel="apple-touch-icon" sizes="180x180" href="https://ai-office-relay-rwd9.onrender.com/apple-touch-icon.png" />
   <title>AI 비서실</title>
-  <script src="config.js"></script>
+  <script src="config.js">    async function wakeAgents(btn) {
+      btn.disabled = true; btn.innerText = "깨우는 중…";
+      try { await apiFetch("/api/wake", { method: "POST" }); btn.innerText = "🚨 깨웠어!"; }
+      catch (e) { btn.innerText = "🚨 설정 필요"; alert("긴급 참여 설정이 아직 안 됐어: " + e.message); }
+      setTimeout(() => { btn.disabled = false; btn.innerText = "🚨 긴급 참여"; }, 3000);
+    }
+  </script>
   <script src="https://accounts.google.com/gsi/client" async defer></script>
   <style>
     :root {
@@ -936,6 +942,7 @@
       <div class="room-toolbar">
         <span id="roomStatusText">연결됨</span>
         <div class="room-actions">
+          <button class="mini-btn" onclick="wakeAgents(this)">🚨 긴급 참여</button>
           <button class="mini-btn" onclick="shareWholeFeed(this)">🔗 전체 공유</button>
           <button class="mini-btn" onclick="clearRoomView()">정리</button>
           <button class="mini-btn" onclick="restoreRoomView()">되돌리기</button>
