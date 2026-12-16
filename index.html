@@ -878,13 +878,13 @@
     </div>
 
     <div class="tabs">
-      <button class="tab-btn active" data-tab="directive" onclick="switchTab('directive', this)">비서실 지시</button>
-      <button class="tab-btn" data-tab="room" onclick="switchTab('room', this)">에이전트 채팅방</button>
+      <button class="tab-btn" data-tab="directive" onclick="switchTab('directive', this)">비서실 지시</button>
+      <button class="tab-btn active" data-tab="room" onclick="switchTab('room', this)">에이전트 채팅방</button>
       <button class="tab-btn" data-tab="summary" onclick="switchTab('summary', this)">결과 요약</button>
     </div>
 
     <!-- Tab 1: 비서실 지시 (1회 질문) -->
-    <div id="panel-directive" class="tab-panel active">
+    <div id="panel-directive" class="tab-panel">
       <div class="directive-wrap">
         <div style="font-size:12px;font-weight:800;color:var(--text-sub);margin-bottom:6px">1회 질문 — 누구한테 물어볼까? (복수 선택 가능)</div>
         <div class="target-row">
@@ -923,7 +923,7 @@
     </div>
 
     <!-- Tab 2: 에이전트 채팅방 (3인 대화 + 자동 회의) -->
-    <div id="panel-room" class="tab-panel">
+    <div id="panel-room" class="tab-panel active">
       <div class="filter-row">
         <button class="filter-pill active" data-filter="all" onclick="setFeedFilter('all')">전체</button>
         <button class="filter-pill" data-filter="muse" onclick="setFeedFilter('muse')">장아인</button>
