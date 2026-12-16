@@ -1337,11 +1337,20 @@ def _run_direct(item_id: str) -> None:
         return
     claim = str(claimed["_claim"])
     source = str(claimed.get("source") or "")
-    try:
-        answer = _ask_direct(source, str(claimed.get("message") or ""))
-    except Exception:
+    # 전체 마감 60초: 응답이 늘어지면 선점을 풀어 GitHub 워커가 이어받게 한다.
+    result: Dict[str, Any] = {}
+    def _work() -> None:
+        try:
+            result["answer"] = _ask_direct(source, str(claimed.get("message") or ""))
+        except Exception as e:
+            result["error"] = e
+    worker = threading.Thread(target=_work, daemon=True)
+    worker.start()
+    worker.join(timeout=60)
+    if worker.is_alive() or "answer" not in result:
         _release_direct(item_id, claim)
         return
+    answer = str(result["answer"])
     done = _complete_direct(item_id, claim, answer)
     if done is None:
         return
