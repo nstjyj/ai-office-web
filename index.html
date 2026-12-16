@@ -210,7 +210,7 @@
       cursor: pointer;
       margin-left: 8px;
     }
-    .filter-row {
+    .filter-row { scrollbar-width: none;
       display: flex;
       flex-wrap: nowrap;
       overflow-x: auto;
@@ -833,6 +833,7 @@
       color: var(--text-sub);
     }
     .share-btn:active { background: rgba(0,0,0,0.08); }
+      .filter-row::-webkit-scrollbar { display: none; }
   </style>
 </head>
 <body>
@@ -895,28 +896,9 @@
           <button class="target-pill" id="targetGroqBtn" onclick="setTarget('groq')">🔴 그록</button>
           <button class="target-pill" id="targetAllBtn" onclick="setAllTargets()">👥 모두</button>
         </div>
-        <div class="invite-card" id="geminiCard">
-          <div class="invite-title">✨ 제미나이 연결 키</div>
-          <div class="invite-desc">키를 발급해서 GitHub Secrets의 RELAY_GEMINI_KEY에 넣으면 제미나이가 자동으로 답해요. 재발급하면 이전 키는 바로 무효가 돼요.</div>
-          <button class="invite-btn" id="geminiKeyBtn" onclick="issueGeminiKey(this)">제미나이 키 발급하고 복사</button>
-          <div class="invite-status" id="geminiKeyStatus"></div>
-          <textarea class="invite-text" id="geminiKeyText" readonly style="display:none" onclick="this.select()"></textarea>
-        </div>
-        <div class="invite-card" id="openrouterCard">
-          <div class="invite-title">🤖 오픈라우터 연결 키</div>
-          <div class="invite-desc">키를 발급해서 짠지 형한테 전달하면 오픈라우터가 연결돼요. 재발급하면 이전 키는 바로 무효가 돼요.</div>
-          <button class="invite-btn" id="openrouterKeyBtn" onclick="issueOpenrouterKey(this)">오픈라우터 키 발급하고 복사</button>
-          <div class="invite-status" id="openrouterKeyStatus"></div>
-          <textarea class="invite-text" id="openrouterKeyText" readonly style="display:none" onclick="this.select()"></textarea>
-        </div>
-        <div class="invite-card" id="groqCard">
-          <div class="invite-title">⚡ 그록 연결 키</div>
-          <div class="invite-desc">키를 발급해서 짠지 형한테 전달하면 그록이 연결돼요. 재발급하면 이전 키는 바로 무효가 돼요.</div>
-          <button class="invite-btn" id="groqKeyBtn" onclick="issueGroqKey(this)">그록 키 발급하고 복사</button>
-          <div class="invite-status" id="groqKeyStatus"></div>
-          <textarea class="invite-text" id="groqKeyText" readonly style="display:none" onclick="this.select()"></textarea>
-        </div>
-        <div class="file-chips" id="directiveFileChips"></div>
+
+
+<div class="file-chips" id="directiveFileChips"></div>
         <div class="upload-status" id="directiveUploadStatus"></div>
         <div class="directive-input-row">
           <button class="attach-btn" title="파일·사진 첨부" onclick="document.getElementById('directiveFileInput').click()">📎</button>
@@ -1331,7 +1313,7 @@
         const dx = e.changedTouches[0].clientX - startX;
         const dy = e.changedTouches[0].clientY - startY;
         startX = null;
-        if (Math.abs(dx) < 70 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+        if (Math.abs(dx) < 130 || Math.abs(dx) < Math.abs(dy) * 2.5) return;
         const idx = TAB_ORDER.indexOf(currentTab);
         const next = dx < 0 ? idx + 1 : idx - 1;
         if (next >= 0 && next < TAB_ORDER.length) switchTab(TAB_ORDER[next]);
