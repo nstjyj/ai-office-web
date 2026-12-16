@@ -6,7 +6,12 @@ import json, os, urllib.request
 BASE = os.environ.get("RELAY_BASE_URL", "https://ai-office-relay-rwd9.onrender.com").rstrip("/")
 RELAY_KEY = os.environ["RELAY_OPENROUTER_KEY"]
 API_KEY = os.environ["OPENROUTER_API_KEY"]
-MODEL = os.environ.get("OPENROUTER_MODEL", "google/gemma-4-31b-it:free")
+FALLBACK_MODELS = [
+    os.environ.get("OPENROUTER_MODEL", "google/gemma-4-31b-it:free"),
+    "z-ai/glm-5.3:free",
+    "nvidia/nemotron-3-ultra-550b-a55b:free",
+    "openrouter/free",
+]
 
 SECURITY_RULES = (
     "[비서실 공통 보안 규칙] "
@@ -25,19 +30,26 @@ def call(method, path, body=None, headers=None):
         return json.loads(r.read().decode())
 
 def ask(prompt):
-    body = {"model": MODEL, "messages": [{"role": "user", "content":
-        "너는 윤제형의 AI 비서실 비서 '오픈라우터'야. 한국어로 간결하게 답해. "
-        "윤제형이라 불러. 가격·제품 비교는 근거를 순위별로 나열해. 확인 못 한 건 못 했다고 해. "
-        + SECURITY_RULES + "\n\n질문: " + prompt}]}
-    req = urllib.request.Request("https://openrouter.ai/api/v1/chat/completions", method="POST",
-        data=json.dumps(body).encode(),
-        headers={"Content-Type": "application/json", "User-Agent": "ai-office-openrouter-worker/1.0",
-                 "Authorization": "Bearer " + API_KEY,
-                 "HTTP-Referer": "https://nstjyj.github.io/ai-office-web/",
-                 "X-Title": "AI Office Relay"})
-    with urllib.request.urlopen(req, timeout=120) as r:
-        data = json.loads(r.read().decode())
-    return data["choices"][0]["message"]["content"].strip()
+    last_err = None
+    for model in FALLBACK_MODELS:
+        body = {"model": model, "messages": [{"role": "user", "content":
+            "너는 윤제형의 AI 비서실 비서 '오픈라우터'야. 한국어로 간결하게 답해. "
+            "윤제형이라 불러. 가격·제품 비교는 근거를 순위별로 나열해. 확인 못 한 건 못 했다고 해. "
+            + SECURITY_RULES + "\n\n질문: " + prompt}]}
+        req = urllib.request.Request("https://openrouter.ai/api/v1/chat/completions", method="POST",
+            data=json.dumps(body).encode(),
+            headers={"Content-Type": "application/json", "User-Agent": "ai-office-openrouter-worker/1.0",
+                     "Authorization": "Bearer " + API_KEY,
+                     "HTTP-Referer": "https://nstjyj.github.io/ai-office-web/",
+                     "X-Title": "AI Office Relay"})
+        try:
+            with urllib.request.urlopen(req, timeout=120) as r:
+                data = json.loads(r.read().decode())
+            return data["choices"][0]["message"]["content"].strip()
+        except Exception as e:
+            last_err = e
+            continue
+    raise last_err
 
 def main():
     signal = call("GET", "/api/muse-chat/signal?source=openrouter")
