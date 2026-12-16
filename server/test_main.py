@@ -51,6 +51,7 @@ def test_health(client):
         "agent3_invite": True,
         "gemini_slot": True,
         "gpt_slot": True,
+        "groq_slot": True,
     }
 
 
