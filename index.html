@@ -2096,10 +2096,11 @@
 
     // 앱으로 돌아오거나 화면을 다시 볼 때 기다리지 않고 바로 확인한다.
     document.addEventListener("visibilitychange", () => {
-      if (!document.hidden && getToken()) { pollFeed(); pollDirectives(); }
+      if (!document.hidden && getToken()) { pollFeed(true); pollDirectives(); pollTasks(); }
     });
+    window.addEventListener("pageshow", () => { if (getToken()) { pollFeed(true); pollDirectives(); } });
     window.addEventListener("focus", () => {
-      if (getToken()) pollFeed();
+      if (getToken()) pollFeed(true);
     });
 
     // 글마다 한국 시간으로 날짜·시간을 딱딱 보여준다.
