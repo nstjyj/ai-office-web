@@ -788,6 +788,22 @@
       font-size: 11px;
       color: var(--text-sub);
       margin-bottom: 6px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .target-toggle-btn {
+      margin-left: auto;
+      padding: 5px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--text-sub);
+      cursor: pointer;
+      white-space: nowrap;
     }
 
     .input-row {
@@ -974,6 +990,7 @@
             <button class="turn-pill" data-turns="3" onclick="setMeetingTurns(3)">3턴</button>
             <button class="turn-pill" data-turns="4" onclick="setMeetingTurns(4)">4턴</button>
           </div>
+          <button class="target-toggle-btn" id="roomTargetToggleBtn" onclick="toggleRoomTargets()" aria-expanded="false" aria-controls="roomTargetRow">비서 선택 ▼</button>
         </div>
         <div class="target-row room-target-row" id="roomTargetRow" style="display:none">
           <button class="target-pill" data-rtarget="web" onclick="setTarget('web')">🟣 장아인</button>
@@ -2038,6 +2055,14 @@
     }
 
     /* Tab 2: 에이전트 채팅방 */
+    // 비서 선택 버튼 줄은 기본 접힘. 펼친 상태는 localStorage에 저장해 다음에도 유지한다.
+    let roomTargetsOpen = localStorage.getItem("ai_office_room_targets_open") === "true";
+    function toggleRoomTargets() {
+      roomTargetsOpen = !roomTargetsOpen;
+      localStorage.setItem("ai_office_room_targets_open", roomTargetsOpen ? "true" : "false");
+      initComposerState();
+    }
+
     function initComposerState() {
       const isMeeting = localStorage.getItem("ai_office_meeting") === "true";
       const turns = parseInt(localStorage.getItem("ai_office_turns") || "2", 10);
@@ -2067,7 +2092,13 @@
       const guide = document.getElementById("modeGuide");
       const input = document.getElementById("roomInput");
       const roomTargets = document.getElementById("roomTargetRow");
-      if (roomTargets) roomTargets.style.display = isMeeting ? "none" : "flex";
+      if (roomTargets) roomTargets.style.display = (!isMeeting && roomTargetsOpen) ? "flex" : "none";
+      const targetToggle = document.getElementById("roomTargetToggleBtn");
+      if (targetToggle) {
+        targetToggle.style.display = isMeeting ? "none" : "";
+        targetToggle.innerText = roomTargetsOpen ? "비서 선택 ▲" : "비서 선택 ▼";
+        targetToggle.setAttribute("aria-expanded", roomTargetsOpen ? "true" : "false");
+      }
       if (isMeeting) {
         guide.innerText = `🤝 자동 회의 모드 (${turns}턴): 장아인 ↔ 피클이 번갈아 ${turns}턴 동안 논의합니다.`;
         input.placeholder = `자동 회의(${turns}턴) 주제를 입력하세요...`;
