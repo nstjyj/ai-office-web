@@ -1835,8 +1835,8 @@
       if (guide) guide.innerText = `↩ 답장: ${name}한테만 보냅니다.`;
       switchTab("room");
       const inp = document.getElementById("roomInput");
-      const quote = String(text || "").replace(/\s+/g, " ").slice(0, 60);
-      inp.value = `[${name} 글에 답장: "${quote}${quote.length >= 60 ? "…" : ""}"] `;
+      inp.value = "";
+      inp.placeholder = `${name}한테 답장...`;
       inp.focus();
     }
 
