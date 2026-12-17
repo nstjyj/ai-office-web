@@ -1328,7 +1328,7 @@ def _ask_direct(source: str, prompt: str, mode: Optional[str] = None, room: str 
     text = _direct_prompt(source, prompt, mode, _recent_context(room, item_id), _fetch_url_text(prompt))
     last: Optional[Exception] = None
     for idx, model in enumerate(DIRECT_WORKER_MODELS[source]):
-        model_timeout = 12 if idx == 0 and len(DIRECT_WORKER_MODELS[source]) > 1 else 25
+        model_timeout = 20 if idx == 0 and len(DIRECT_WORKER_MODELS[source]) > 1 else 25
         try:
             if source == "gemini":
                 data = _direct_post_json(
