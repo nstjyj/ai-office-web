@@ -1101,8 +1101,13 @@
         const lastReply = mine.filter(i => i.replied_at).map(i => i.replied_at).sort().pop();
         const state = prog ? `⏳ ${escapeHtml(prog)}` : pend.length ? `대기 ${pend.length}개` : "쉬는 중";
         const todayKst = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul" }).format(new Date());
-        const todayCount = mine.filter(i => i.replied_at &&
-          new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul" }).format(new Date(i.replied_at)) === todayKst).length;
+        // 그록·오픈라우터 한도는 UTC 자정(한국시간 아침 9시)에 리셋된다.
+        const utcMidnight = new Date(); utcMidnight.setUTCHours(0, 0, 0, 0);
+        const todayCount = mine.filter(i => i.replied_at && (
+          (key === "groq" || key === "openrouter")
+            ? new Date(i.replied_at) >= utcMidnight
+            : new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul" }).format(new Date(i.replied_at)) === todayKst
+        )).length;
         const limits = { groq: 100, openrouter: 50 };
         const cap = key.charAt(0).toUpperCase() + key.slice(1);
         const el = document.getElementById(`remain${cap}`);
