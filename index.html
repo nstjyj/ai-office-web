@@ -942,6 +942,7 @@
         <div class="feed-area" id="feedArea"></div>
         <div class="scroll-jump top"><button title="맨 위로" onclick="scrollFeedTo('top')">↑</button></div>
         <div class="scroll-jump bottom"><button title="맨 아래로" onclick="scrollFeedTo('bottom')">↓</button></div>
+        <button id="newMsgPill" onclick="scrollFeedTo('bottom')" style="display:none;position:absolute;left:50%;transform:translateX(-50%);bottom:16px;z-index:20;background:#0F766E;color:#fff;border:none;border-radius:999px;padding:8px 16px;font-size:13px;font-weight:800;box-shadow:0 4px 14px rgba(0,0,0,.25)">새 글 ↓</button>
       </div>
 
       <div class="composer-wrap">
@@ -1975,6 +1976,7 @@
     function scrollFeedTo(where) {
       const area = document.getElementById("feedArea");
       area.scrollTo({ top: where === "top" ? 0 : area.scrollHeight, behavior: "smooth" });
+      if (where === "bottom") document.getElementById("newMsgPill").style.display = "none";
     }
 
     function clearRoomView() {
@@ -2009,11 +2011,21 @@
         if (data.signature) lastFeedSignature = data.signature;
         updateDashboard(data.items || []);
         const items = (data.items || []).filter(i => i.source !== "summary" && !hiddenIds.has(i.id) && itemMatchesFilter(i));
+        const prevItemCount = lastFeedItems.length;
         lastFeedItems = items;
         const area = document.getElementById("feedArea");
         // 읽던 위치를 지키고, 맨 아래 근처일 때만 새 글로 따라 내려간다.
-        const wasNearBottom = area.scrollHeight - area.scrollTop - area.clientHeight < 160;
+        const wasNearBottom = area.scrollHeight - area.scrollTop - area.clientHeight < 40;
         const prevScrollTop = area.scrollTop;
+        // 읽던 글(앵커)을 기억해 다시 그린 뒤 같은 자리에 맞춘다.
+        let anchorId = null, anchorOffset = 0;
+        if (!forceScrollBottom && !wasNearBottom) {
+          const areaTop = area.getBoundingClientRect().top;
+          for (const row of area.querySelectorAll("[data-id]")) {
+            const r = row.getBoundingClientRect();
+            if (r.bottom > areaTop + 4) { anchorId = row.dataset.id; anchorOffset = r.top - areaTop; break; }
+          }
+        }
         area.innerHTML = "";
 
         const pendingItems = items.filter(i => i.status === "pending");
@@ -2122,7 +2134,22 @@
           }
         });
 
-        area.scrollTop = (forceScrollBottom || wasNearBottom) ? area.scrollHeight : prevScrollTop;
+        if (forceScrollBottom || wasNearBottom) {
+          area.scrollTop = area.scrollHeight;
+          document.getElementById("newMsgPill").style.display = "none";
+        } else {
+          // 읽던 위치 그대로: 앵커 글이 같은 높이에 오게 맞춘다.
+          let restored = false;
+          if (anchorId) {
+            const row = area.querySelector(`[data-id="${anchorId}"]`);
+            if (row) {
+              area.scrollTop += row.getBoundingClientRect().top - area.getBoundingClientRect().top - anchorOffset;
+              restored = true;
+            }
+          }
+          if (!restored) area.scrollTop = prevScrollTop;
+          if (items.length > prevItemCount) document.getElementById("newMsgPill").style.display = "block";
+        }
         forceScrollBottom = false;
       } catch (e) {
         // handled by apiFetch
