@@ -1309,13 +1309,13 @@ def _direct_prompt(source: str, prompt: str, mode: Optional[str] = None, context
     )
 
 
-def _direct_post_json(url: str, body: Dict[str, Any], headers: Dict[str, str]) -> Dict[str, Any]:
+def _direct_post_json(url: str, body: Dict[str, Any], headers: Dict[str, str], timeout: int = 25) -> Dict[str, Any]:
     req = urllib.request.Request(
         url, method="POST", data=json.dumps(body).encode(),
         headers={"Content-Type": "application/json", "Accept": "application/json",
                  "User-Agent": _DIRECT_UA, **headers},
     )
-    with urllib.request.urlopen(req, timeout=90) as r:
+    with urllib.request.urlopen(req, timeout=timeout) as r:
         return json.loads(r.read().decode())
 
 
@@ -1328,6 +1328,7 @@ def _ask_direct(source: str, prompt: str, mode: Optional[str] = None, room: str 
     text = _direct_prompt(source, prompt, mode, _recent_context(room, item_id), _fetch_url_text(prompt))
     last: Optional[Exception] = None
     for idx, model in enumerate(DIRECT_WORKER_MODELS[source]):
+        model_timeout = 12 if idx == 0 and len(DIRECT_WORKER_MODELS[source]) > 1 else 25
         try:
             if source == "gemini":
                 data = _direct_post_json(
@@ -1335,6 +1336,7 @@ def _ask_direct(source: str, prompt: str, mode: Optional[str] = None, room: str 
                     {"contents": [{"parts": [{"text": text}]}],
                      "generationConfig": {"temperature": temperature}},
                     {"x-goog-api-key": key},
+                    timeout=model_timeout,
                 )
                 parts = data["candidates"][0]["content"]["parts"]
                 answer = "".join(str(part.get("text") or "") for part in parts).strip()
@@ -1352,6 +1354,7 @@ def _ask_direct(source: str, prompt: str, mode: Optional[str] = None, room: str 
                     {"model": model, "temperature": temperature,
                      "messages": [{"role": "user", "content": text}]},
                     headers,
+                    timeout=model_timeout,
                 )
                 answer = str(data["choices"][0]["message"]["content"]).strip()
             if answer:
