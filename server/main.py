@@ -1208,7 +1208,7 @@ DIRECT_WORKER_ENV = {
     "openrouter": "OPENROUTER_API_KEY",
 }
 DIRECT_WORKER_MODELS = {
-    "gemini": ["gemini-flash-latest"],
+    "gemini": ["gemini-flash-latest", "gemini-flash-lite-latest"],
     "groq": ["openai/gpt-oss-120b", "qwen/qwen3.8-27b", "openai/gpt-oss-20b"],
     "openrouter": [
         "google/gemma-4-31b-it:free",
@@ -1327,7 +1327,7 @@ def _ask_direct(source: str, prompt: str, mode: Optional[str] = None, room: str 
     temperature = DIRECT_MODES[mode][0] if mode in DIRECT_MODES else 0.7
     text = _direct_prompt(source, prompt, mode, _recent_context(room, item_id), _fetch_url_text(prompt))
     last: Optional[Exception] = None
-    for model in DIRECT_WORKER_MODELS[source]:
+    for idx, model in enumerate(DIRECT_WORKER_MODELS[source]):
         try:
             if source == "gemini":
                 data = _direct_post_json(
@@ -1338,6 +1338,8 @@ def _ask_direct(source: str, prompt: str, mode: Optional[str] = None, room: str 
                 )
                 parts = data["candidates"][0]["content"]["parts"]
                 answer = "".join(str(part.get("text") or "") for part in parts).strip()
+                if answer and idx > 0:
+                    answer += "\n\n(⚡ 서버 혼잡으로 라이트 모델 응답)"
             else:
                 url = ("https://api.groq.com/openai/v1/chat/completions" if source == "groq"
                        else "https://openrouter.ai/api/v1/chat/completions")
