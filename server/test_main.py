@@ -1127,3 +1127,23 @@ def test_direct_worker_answers_immediately(client, monkeypatch):
     assert done["status"] == "done"
     assert done["reply"] == "직접 답장 완료"
     assert done["reply_author"] == "gemini"
+
+
+def test_pending_includes_shared_chat_context(client):
+    # 채팅방에 먼저 오간 대화
+    first = client.post("/api/muse-chat/send", headers=session_headers(),
+                        json={"message": "오늘 타이어 얘기하자", "source": "web"}).json()["item"]
+    client.post("/api/muse-chat/reply", headers=API_HEADERS,
+                json={"id": first["id"], "reply": "뒤 타이어부터 보자고 했어요."})
+    # 다른 비서(그록) 몫 질문에도 같은 맥락이 붙어야 한다
+    second = client.post("/api/muse-chat/send", headers=session_headers(),
+                         json={"message": "아까 그거 어떻게 됐어?", "source": "groq"}).json()["item"]
+    pending = client.get("/api/muse-chat/pending", headers=API_HEADERS,
+                         params={"source": "groq"}).json()["items"]
+    item = next(i for i in pending if i["id"] == second["id"])
+    assert "오늘 타이어 얘기하자" in item["recent_context"]
+    assert "뒤 타이어부터 보자고 했어요." in item["recent_context"]
+    assert "아까 그거 어떻게 됐어?" not in item["recent_context"]
+    assert item["prompt"].startswith("아까 그거 어떻게 됐어?")
+    assert "[채팅방 최근 대화 참고" in item["prompt"]
+    assert item["message"] == "아까 그거 어떻게 됐어?"
