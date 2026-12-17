@@ -836,6 +836,16 @@
       color: var(--text-sub);
     }
     .share-btn:active { background: rgba(0,0,0,0.08); }
+    .share-bar { display:none; align-items:center; gap:6px; padding:8px 14px; background:#ECFDF5; border-bottom:1px solid var(--border); font-size:12px; font-weight:700; flex-wrap:wrap; }
+    .share-bar.show { display:flex; }
+    .share-check { width:22px; height:22px; accent-color:#0F766E; cursor:pointer; flex-shrink:0; }
+    .msg-row.share-picked .bubble { outline:2px solid #0F766E; outline-offset:1px; }
+    .share-modal-bg { display:none; position:fixed; inset:0; background:rgba(0,0,0,.45); z-index:60; align-items:center; justify-content:center; padding:16px; }
+    .share-modal-bg.show { display:flex; }
+    .share-modal { background:var(--surface); border-radius:16px; padding:16px; width:100%; max-width:560px; max-height:85vh; display:flex; flex-direction:column; gap:10px; }
+    .share-modal textarea { width:100%; min-height:240px; max-height:55vh; border:1px solid var(--border); border-radius:12px; padding:10px; font-size:13px; line-height:1.5; resize:vertical; box-sizing:border-box; }
+    .room-target-row { margin:6px 0 2px; }
+    .room-target-row .target-pill { padding:6px 4px; font-size:12px; }
       .filter-row::-webkit-scrollbar { display: none; }
   </style>
 </head>
@@ -932,12 +942,19 @@
       <div class="room-toolbar">
         <span id="roomStatusText">연결됨</span>
         <div class="room-actions">
-          <button class="mini-btn" onclick="shareWholeFeed(this)">🔗 전체 공유</button>
+          <button class="mini-btn" id="shareSelectBtn" onclick="toggleShareSelect()">🔗 공유</button>
           <button class="mini-btn" onclick="clearRoomView()">정리</button>
           <button class="mini-btn" onclick="restoreRoomView()">되돌리기</button>
         </div>
       </div>
 
+      <div class="share-bar" id="shareBar">
+        <span id="shareCount">0개 선택</span>
+        <span style="color:var(--text-sub);font-weight:600">시작·끝 두 개 체크하면 사이 구간 자동 선택</span>
+        <button class="mini-btn" onclick="selectAllShare()">전체 선택</button>
+        <button class="mini-btn" id="sharePreviewBtn" onclick="openSharePreview()">👀 미리보기</button>
+        <button class="mini-btn" onclick="toggleShareSelect(false)">취소</button>
+      </div>
       <div class="feed-wrap">
         <div class="feed-area" id="feedArea"></div>
         <div class="scroll-jump top"><button title="맨 위로" onclick="scrollFeedTo('top')">↑</button></div>
@@ -958,6 +975,15 @@
             <button class="turn-pill" data-turns="4" onclick="setMeetingTurns(4)">4턴</button>
           </div>
         </div>
+        <div class="target-row room-target-row" id="roomTargetRow" style="display:none">
+          <button class="target-pill" data-rtarget="web" onclick="setTarget('web')">🟣 장아인</button>
+          <button class="target-pill" data-rtarget="pickle" onclick="setTarget('pickle')">🟢 짠지 형</button>
+          <button class="target-pill" data-rtarget="agent3" onclick="setTarget('agent3')">🟠 버드</button>
+          <button class="target-pill" data-rtarget="gemini" onclick="setTarget('gemini')">🔵 제미나이</button>
+          <button class="target-pill" data-rtarget="openrouter" onclick="setTarget('openrouter')">⚫ 오픈라우터</button>
+          <button class="target-pill" data-rtarget="groq" onclick="setTarget('groq')">🔴 그록</button>
+          <button class="target-pill" data-rtarget="all" onclick="setAllTargets()">👥 모두(오픈라우터 제외)</button>
+        </div>
         <div class="mode-guide" id="modeGuide"></div>
         <div class="file-chips" id="roomFileChips"></div>
         <div class="upload-status" id="roomUploadStatus"></div>
@@ -977,6 +1003,19 @@
         <div class="directive-list" id="taskList" style="margin-bottom:14px"></div>
         <div style="font-size:12px;font-weight:800;color:var(--text-sub);margin-bottom:8px">결과 요약 (최근 순)</div>
         <div class="directive-list" id="summaryList"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="share-modal-bg" id="shareModalBg" onclick="if(event.target===this) closeSharePreview()">
+    <div class="share-modal">
+      <div style="font-size:15px;font-weight:900">공유 미리보기</div>
+      <div style="font-size:12px;color:var(--text-sub)">이 내용 그대로 공유돼요. 필요하면 여기서 고쳐도 돼요.</div>
+      <textarea id="sharePreviewText"></textarea>
+      <div style="display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap">
+        <button class="mini-btn" onclick="closeSharePreview()">닫기</button>
+        <button class="mini-btn" onclick="confirmSharePreview('copy', this)">📋 복사</button>
+        <button class="send-btn" onclick="confirmSharePreview('share', this)">🔗 공유하기</button>
       </div>
     </div>
   </div>
@@ -1473,7 +1512,7 @@
       if (inp) inp.placeholder = (picked.length === ALL_TARGETS.length ? "모두" : picked.join(" + ")) + "한테 1회 질문...";
       document.querySelectorAll("[data-rtarget]").forEach(b => {
         const t = b.dataset.rtarget;
-        b.className = "target-pill" + ((t === "all" ? selectedTargets.size === ALL_TARGETS.length : selectedTargets.has(t)) ? " active-muse" : "");
+        b.className = "target-pill" + ((t === "all" ? isAllNoOpenrouter() : selectedTargets.has(t)) ? " active-muse" : "");
       });
       localStorage.setItem("ai_office_targets", JSON.stringify([...selectedTargets]));
       const guide = document.getElementById("modeGuide");
@@ -1829,20 +1868,105 @@
         .replace(/^\[(?:장짠지|피클(?:\s*AI)?|아인슈타인|아인이|메타\s*뮤즈)\]\s*/, "");
     }
 
-    async function shareWholeFeed(btn) {
+    /* 공유 선택 모드: 글마다 체크박스, 시작·끝 체크 시 사이 구간 일괄 선택, 미리보기 후 공유 */
+    let shareSelectMode = false;
+    let shareSelected = new Set();
+    let shareAnchorKey = null;
+
+    function shareParts() {
       const parts = [];
+      let lastQ = null;
       lastFeedItems.forEach(item => {
-        if (item.meeting_id && item.max_turns >= 2 && item.turn_index > 1) {
-          // 회의 중계문은 빼고 답장만 넣는다
-        } else {
-          parts.push(`${authorNameOf(item)}\n${cleanMessageText(item)}`);
+        const isMeetingRelay = item.meeting_id && item.max_turns >= 2 && item.turn_index > 1;
+        const isDupQ = lastQ && lastQ.message === item.message &&
+          Math.abs(new Date(lastQ.created_at) - new Date(item.created_at)) < 300000;
+        if (!isDupQ) lastQ = item;
+        if (!isMeetingRelay && !isDupQ) {
+          parts.push({ key: item.id + ":q", name: authorNameOf(item), text: cleanMessageText(item) });
         }
         if (item.status === "done" && item.reply) {
-          parts.push(`${metaOfReply(item).name}\n${item.reply}`);
+          parts.push({ key: item.id + ":a", name: metaOfReply(item).name, text: item.reply });
         }
       });
-      if (!parts.length) { flashBtn(btn, "글 없음"); return; }
-      await shareText("AI 비서실 전체 대화", parts.join("\n\n"), btn);
+      return parts;
+    }
+
+    function updateShareBar() {
+      const bar = document.getElementById("shareBar");
+      if (bar) bar.className = "share-bar" + (shareSelectMode ? " show" : "");
+      const cnt = document.getElementById("shareCount");
+      if (cnt) cnt.innerText = shareSelected.size + "개 선택";
+      const btn = document.getElementById("shareSelectBtn");
+      if (btn) btn.innerText = shareSelectMode ? "✖ 선택 취소" : "🔗 공유";
+    }
+
+    function toggleShareSelect(force) {
+      shareSelectMode = typeof force === "boolean" ? force : !shareSelectMode;
+      if (!shareSelectMode) { shareSelected.clear(); shareAnchorKey = null; }
+      updateShareBar();
+      pollFeed(true);
+    }
+
+    function onShareCheck(key, checked, rowEl) {
+      if (!checked) {
+        shareSelected.delete(key);
+        if (shareAnchorKey === key) shareAnchorKey = null;
+      } else if (shareAnchorKey && shareAnchorKey !== key) {
+        const keys = shareParts().map(p => p.key);
+        const a = keys.indexOf(shareAnchorKey), b = keys.indexOf(key);
+        if (a >= 0 && b >= 0) {
+          keys.slice(Math.min(a, b), Math.max(a, b) + 1).forEach(k => shareSelected.add(k));
+        } else shareSelected.add(key);
+        shareAnchorKey = null;
+        updateShareBar();
+        pollFeed(true);
+        return;
+      } else {
+        shareSelected.add(key);
+        shareAnchorKey = key;
+      }
+      if (rowEl) rowEl.classList.toggle("share-picked", shareSelected.has(key));
+      updateShareBar();
+    }
+
+    function selectAllShare() {
+      shareParts().forEach(p => shareSelected.add(p.key));
+      shareAnchorKey = null;
+      updateShareBar();
+      pollFeed(true);
+    }
+
+    function makeShareCheck(key, rowEl) {
+      if (!shareSelectMode) return null;
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.className = "share-check";
+      cb.checked = shareSelected.has(key);
+      cb.title = "공유할 글 선택";
+      cb.onchange = () => onShareCheck(key, cb.checked, rowEl);
+      if (cb.checked) rowEl.classList.add("share-picked");
+      return cb;
+    }
+
+    function openSharePreview() {
+      const picked = shareParts().filter(p => shareSelected.has(p.key));
+      if (!picked.length) { alert("공유할 글을 먼저 체크해 주세요."); return; }
+      document.getElementById("sharePreviewText").value =
+        picked.map(p => p.name + "\n" + p.text).join("\n\n");
+      document.getElementById("shareModalBg").classList.add("show");
+    }
+
+    function closeSharePreview() {
+      document.getElementById("shareModalBg").classList.remove("show");
+    }
+
+    async function confirmSharePreview(kind, btn) {
+      const text = document.getElementById("sharePreviewText").value;
+      if (!text.trim()) return;
+      if (kind === "copy") await copyText(text, btn);
+      else await shareText("AI 비서실 대화", text, btn);
+      closeSharePreview();
+      toggleShareSelect(false);
     }
 
     async function pollDirectives() {
@@ -1928,12 +2052,14 @@
 
       const guide = document.getElementById("modeGuide");
       const input = document.getElementById("roomInput");
+      const roomTargets = document.getElementById("roomTargetRow");
+      if (roomTargets) roomTargets.style.display = isMeeting ? "none" : "flex";
       if (isMeeting) {
         guide.innerText = `🤝 자동 회의 모드 (${turns}턴): 장아인 ↔ 피클이 번갈아 ${turns}턴 동안 논의합니다.`;
         input.placeholder = `자동 회의(${turns}턴) 주제를 입력하세요...`;
       } else {
-        guide.innerText = "💬 1회 질문 모드: 장아인에게 1회 답변을 요청합니다.";
         input.placeholder = "1회 질문을 입력하세요...";
+        renderTargets();
       }
     }
 
@@ -2082,6 +2208,8 @@
               `;
             }
             row.appendChild(makeShareRow(authorMeta.name, cleanText, item.source === "summary" ? "web" : item.source));
+            const qCheck = makeShareCheck(item.id + ":q", row);
+            if (qCheck) row.insertBefore(qCheck, row.firstChild);
             area.appendChild(row);
           } else if (!isDupQuestion) {
             // 2턴 이후 중계문은 가운데 한 줄 배지로 접기
@@ -2130,6 +2258,8 @@
               <div class="bubble ${cls}">${formatMessageHtml(item.reply)}</div>
             `;
             aiRow.appendChild(makeShareRow(nameText, item.reply, item.source));
+            const aCheck = makeShareCheck(item.id + ":a", aiRow);
+            if (aCheck) aiRow.insertBefore(aCheck, aiRow.firstChild);
             area.appendChild(aiRow);
           }
         });

@@ -1,4 +1,4 @@
-/* AI 비서실 웹 푸시 서비스워커 — v2026-12-17-scroll-anchor */
+/* AI 비서실 웹 푸시 서비스워커 — v2026-12-17-share-select-room-targets */
 self.addEventListener("install", (event) => {
   self.skipWaiting();
 });
