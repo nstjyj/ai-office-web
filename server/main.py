@@ -980,6 +980,8 @@ class SendRequest(BaseModel):
     # 서버가 "user"로 고정한다. 공유 키라 muse/pickle 구분은 선언을 믿는 수준이다.
     author: Optional[Literal["muse", "pickle", "agent3", "gemini", "openrouter", "groq"]] = None
     mode: Optional[Literal["일상대화", "정보·검색·최저가", "아이디어"]] = None
+    # silent=True면 푸시 알림 없이 글만 올린다 (새벽 밤루틴 정리 등).
+    silent: bool = False
 
 
 class ReplyRequest(BaseModel):
@@ -2446,13 +2448,14 @@ async def send_message(
         push_title = "🤖 장아인"
     if author == "agent3":
         _record_agent3_last_sent(auth.get("room", MAIN_ROOM), message)
-    background_tasks.add_task(
-        _send_push_notifications,
-        push_title,
-        _push_preview(message) or "새 글이 올라왔어요.",
-        auth.get("email", ""),
-        auth.get("room", MAIN_ROOM),
-    )
+    if not body.silent:
+        background_tasks.add_task(
+            _send_push_notifications,
+            push_title,
+            _push_preview(message) or "새 글이 올라왔어요.",
+            auth.get("email", ""),
+            auth.get("room", MAIN_ROOM),
+        )
     if item.get("status") == "pending":
         _maybe_start_direct(str(item.get("id") or ""))
     return {"ok": True, "item": item}
