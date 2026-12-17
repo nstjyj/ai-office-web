@@ -1073,6 +1073,8 @@
     let feedFilter = "all";
     let clockTimer = null;
     let forceScrollBottom = true;
+    let pendingScrollRestore = null;
+    try { pendingScrollRestore = JSON.parse(sessionStorage.getItem("ai_office_scroll") || "null"); sessionStorage.removeItem("ai_office_scroll"); } catch (e) {}
 
     function applyDashCollapsed(collapsed) {
       document.getElementById("dashBar").classList.toggle("collapsed", collapsed);
@@ -2326,6 +2328,15 @@
           if (items.length > prevItemCount) document.getElementById("newMsgPill").style.display = "block";
         }
         forceScrollBottom = false;
+        // 업데이트 리로드 뒤에는 읽던 자리로 되돌린다 (맨 아래였으면 그대로 맨 아래).
+        if (pendingScrollRestore) {
+          const saved = pendingScrollRestore; pendingScrollRestore = null;
+          if (!saved.nearBottom && saved.anchorId) {
+            const row = area.querySelector(`[data-id="${saved.anchorId}"]`);
+            if (row) area.scrollTop += row.getBoundingClientRect().top - area.getBoundingClientRect().top - (saved.anchorOffset || 0);
+            else if (typeof saved.scrollTop === "number") area.scrollTop = saved.scrollTop;
+          }
+        }
       } catch (e) {
         // handled by apiFetch
       } finally {
@@ -2333,14 +2344,23 @@
       }
     }
 
-    // 앱으로 돌아오거나 화면을 다시 볼 때 기다리지 않고 바로 확인한다.
+    // 앱으로 돌아오면(다른 앱 갔다 복귀·PWA 재실행) 수동 새로고침 없이 최신으로 맞춘다.
+    // pollFeed가 읽던 위치(앵커)를 지키고 입력창은 건드리지 않으므로 읽는 중에도 안전하다.
+    let lastReturnRefreshAt = 0;
+    function refreshOnReturn() {
+      if (!getToken()) return;
+      const now = Date.now();
+      if (now - lastReturnRefreshAt < 1000) return; // visibility+focus 동시 발생 중복 방지
+      lastReturnRefreshAt = now;
+      pollFeed(true); pollDirectives(); pollTasks();
+      checkForUpdate();
+    }
     document.addEventListener("visibilitychange", () => {
-      if (!document.hidden && getToken()) { pollFeed(true); pollDirectives(); pollTasks(); }
+      if (!document.hidden) refreshOnReturn();
+      else applyPendingUpdateReload(); // 백그라운드로 갈 때만 미뤄둔 업데이트 리로드
     });
-    window.addEventListener("pageshow", () => { if (getToken()) { pollFeed(true); pollDirectives(); } });
-    window.addEventListener("focus", () => {
-      if (getToken()) pollFeed(true);
-    });
+    window.addEventListener("pageshow", (e) => { refreshOnReturn(); });
+    window.addEventListener("focus", refreshOnReturn);
 
     // 글마다 한국 시간으로 날짜·시간을 딱딱 보여준다.
     function kstParts(iso) {
@@ -2396,25 +2416,83 @@
       return html;
     }
 
-    // 새 버전이 배포되면 옛 화면(캐시)이 남지 않게 서비스워커 갱신 시 한 번 새로고침한다.
-    if ("serviceWorker" in navigator) {
-      let swReloaded = false;
-      navigator.serviceWorker.addEventListener("controllerchange", () => {
-        if (swReloaded) return;
-        swReloaded = true;
-        window.location.reload();
-      });
-      navigator.serviceWorker.register("./sw.js")
-        .then((registration) => registration.update())
-        .catch(() => {});
+    // 새 버전이 배포되면 옛 화면(캐시)이 남지 않게 갱신하되,
+    // 글 쓰는 중이거나 위쪽 과거 글을 읽는 중에는 절대 강제 리로드하지 않는다.
+    // 그럴 땐 미뤄뒀다가 백그라운드로 갈 때 입력·스크롤을 저장하고 리로드한다.
+    let swRegistration = null;
+    let swReloaded = false;
+    let pendingUpdateReload = false;
+
+    function isUserBusy() {
+      const ae = document.activeElement;
+      if (ae && /^(INPUT|TEXTAREA)$/.test(ae.tagName) && ae.type !== "file" && String(ae.value || "").trim()) return true;
+      const area = document.getElementById("feedArea");
+      if (area && area.scrollHeight - area.scrollTop - area.clientHeight >= 120) return true;
+      return false;
+    }
+    function saveDraftAndScroll() {
+      try {
+        const draft = {};
+        ["roomInput", "directiveInput"].forEach(id => {
+          const el = document.getElementById(id);
+          if (el && el.value) draft[id] = el.value;
+        });
+        sessionStorage.setItem("ai_office_draft", JSON.stringify(draft));
+        const area = document.getElementById("feedArea");
+        if (area) {
+          const nearBottom = area.scrollHeight - area.scrollTop - area.clientHeight < 120;
+          let anchorId = null, anchorOffset = 0;
+          const areaTop = area.getBoundingClientRect().top;
+          for (const row of area.querySelectorAll("[data-id]")) {
+            const r = row.getBoundingClientRect();
+            if (r.bottom > areaTop + 4) { anchorId = row.dataset.id; anchorOffset = r.top - areaTop; break; }
+          }
+          sessionStorage.setItem("ai_office_scroll", JSON.stringify({ nearBottom, anchorId, anchorOffset, scrollTop: area.scrollTop }));
+        }
+      } catch (e) {}
+    }
+    function restoreDraft() {
+      try {
+        const draft = JSON.parse(sessionStorage.getItem("ai_office_draft") || "{}");
+        sessionStorage.removeItem("ai_office_draft");
+        Object.entries(draft).forEach(([id, v]) => {
+          const el = document.getElementById(id);
+          if (el && !el.value) el.value = v;
+        });
+      } catch (e) {}
+    }
+    function requestUpdateReload() {
+      if (swReloaded) return;
+      if (document.hidden || !isUserBusy()) { applyPendingUpdateReload(true); return; }
+      pendingUpdateReload = true; // 읽는/쓰는 중: 백그라운드 갈 때까지 미룬다
+    }
+    function applyPendingUpdateReload(force = false) {
+      if (swReloaded || (!force && !pendingUpdateReload)) return;
+      swReloaded = true; pendingUpdateReload = false;
+      saveDraftAndScroll();
+      window.location.reload();
+    }
+    function checkForUpdate() {
+      if (swRegistration) swRegistration.update().catch(() => {});
       fetch("./sw.js", { cache: "no-store" }).then(r => r.text()).then(t => {
         const v = (t.match(/v[0-9a-z-]+/) || [])[0];
-        if (v && localStorage.getItem("ai_office_ver") !== v) {
-          localStorage.setItem("ai_office_ver", v);
-          if (!swReloaded) { swReloaded = true; window.location.reload(); }
-        }
+        if (!v) return;
+        const prev = localStorage.getItem("ai_office_ver");
+        if (prev === v) return;
+        localStorage.setItem("ai_office_ver", v);
+        if (prev) requestUpdateReload(); // 첫 방문은 저장만, 리로드 없음
       }).catch(() => {});
     }
+    if ("serviceWorker" in navigator) {
+      const hadController = Boolean(navigator.serviceWorker.controller);
+      navigator.serviceWorker.addEventListener("controllerchange", () => {
+        if (hadController) requestUpdateReload();
+      });
+      navigator.serviceWorker.register("./sw.js")
+        .then((registration) => { swRegistration = registration; checkForUpdate(); })
+        .catch(() => {});
+    }
+    restoreDraft();
 
     window.onload = function () {
       if (getToken()) {

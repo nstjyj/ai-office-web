@@ -1,16 +1,15 @@
-/* AI 비서실 웹 푸시 서비스워커 — v2026-12-17-room-target-toggle */
+/* AI 비서실 웹 푸시 서비스워커 — v2026-12-17-return-refresh */
 self.addEventListener("install", (event) => {
   self.skipWaiting();
 });
 
 self.addEventListener("activate", (event) => {
   event.waitUntil((async () => {
-    // 옛 화면 캐시를 전부 비우고, 열려 있는 화면을 새 버전으로 다시 불러온다.
+    // 옛 화면 캐시만 비운다. 열려 있는 화면을 여기서 강제 이동시키면
+    // 글 쓰는 중/읽는 중인 사용자를 튕기므로, 리로드는 페이지가 안전한 때에 한다.
     const cacheNames = await caches.keys();
     await Promise.all(cacheNames.map((name) => caches.delete(name)));
     await self.clients.claim();
-    const windowClients = await self.clients.matchAll({ type: "window" });
-    await Promise.all(windowClients.map((client) => client.navigate(client.url).catch(() => {})));
   })());
 });
 
