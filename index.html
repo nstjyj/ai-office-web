@@ -899,6 +899,12 @@
           <button class="target-pill" id="targetGroqBtn" onclick="setTarget('groq')">🔴 그록</button>
           <button class="target-pill" id="targetAllBtn" onclick="setAllTargets()">👥 모두</button>
         </div>
+        <div style="font-size:12px;font-weight:800;color:var(--text-sub);margin:8px 0 6px">말머리 — 어떤 모드로 답할까?</div>
+        <div class="target-row">
+          <button class="target-pill" data-mode="일상대화" onclick="setDirectiveMode('일상대화')">💬 일상대화</button>
+          <button class="target-pill" data-mode="정보·검색·최저가" onclick="setDirectiveMode('정보·검색·최저가')">🔎 정보·검색·최저가</button>
+          <button class="target-pill" data-mode="아이디어" onclick="setDirectiveMode('아이디어')">💡 아이디어</button>
+        </div>
 
 <div class="file-chips" id="directiveFileChips"></div>
         <div class="upload-status" id="directiveUploadStatus"></div>
@@ -926,7 +932,6 @@
       <div class="room-toolbar">
         <span id="roomStatusText">연결됨</span>
         <div class="room-actions">
-          <button class="mini-btn" onclick="wakeAgents(this)">🚨 긴급 참여</button>
           <button class="mini-btn" onclick="shareWholeFeed(this)">🔗 전체 공유</button>
           <button class="mini-btn" onclick="clearRoomView()">정리</button>
           <button class="mini-btn" onclick="restoreRoomView()">되돌리기</button>
@@ -1484,7 +1489,7 @@
       } else {
         selectedTargets.add(target);
       }
-      renderTargets();
+      renderTargets(); renderDirectiveMode();
     }
 
     function setAllTargets() {
@@ -1494,6 +1499,19 @@
         : new Set(ALL_TARGETS_NO_OPENROUTER);
       renderTargets();
     }
+
+    let directiveMode = localStorage.getItem("ai_office_mode") || "정보·검색·최저가";
+    function renderDirectiveMode() {
+      document.querySelectorAll("[data-mode]").forEach(b => {
+        b.className = "target-pill" + (b.dataset.mode === directiveMode ? " active-muse" : "");
+      });
+    }
+    function setDirectiveMode(mode) {
+      directiveMode = mode;
+      localStorage.setItem("ai_office_mode", mode);
+      renderDirectiveMode();
+    }
+    renderDirectiveMode();
 
     async function issueGroqKey(btn) {
       if (!confirm("그록 키를 새로 발급하면 이전 키는 바로 무효가 돼요. 계속할까요?")) return;
@@ -1708,11 +1726,11 @@
       inp.value = "";
       try {
         const uploaded = await uploadSelectedFiles("directive");
-        const message = (text || "첨부파일을 확인해 주세요.") + attachmentLines(uploaded);
+        const message = "[" + directiveMode + "] " + (text || "첨부파일을 확인해 주세요.") + attachmentLines(uploaded);
         for (const source of ALL_TARGETS.filter(t => selectedTargets.has(t))) {
           await apiFetch("/api/muse-chat/send", {
             method: "POST",
-            body: JSON.stringify({ message, source, meeting_turns: 1 })
+            body: JSON.stringify({ message, source, meeting_turns: 1, mode: directiveMode })
           });
         }
         pollDirectives();
@@ -1954,21 +1972,6 @@
       }
     }
 
-    function showToast(text) {
-      let t = document.getElementById("toast");
-      if (!t) { t = document.createElement("div"); t.id = "toast";
-        t.style.cssText = "position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:#111827;color:#fff;padding:8px 14px;border-radius:999px;font-size:13px;font-weight:700;z-index:9999;opacity:0;transition:opacity .15s;pointer-events:none";
-        document.body.appendChild(t); }
-      t.innerText = text; t.style.opacity = "1";
-      clearTimeout(t._h); t._h = setTimeout(() => { t.style.opacity = "0"; }, 200);
-    }
-    async function wakeAgents(btn) {
-      showToast("🚨 눌렸어");
-      btn.disabled = true;
-      try { await apiFetch("/api/wake", { method: "POST" }); }
-      catch (e) { alert("긴급 참여 실패: " + e.message); }
-      btn.disabled = false;
-    }
     function scrollFeedTo(where) {
       const area = document.getElementById("feedArea");
       area.scrollTo({ top: where === "top" ? 0 : area.scrollHeight, behavior: "smooth" });

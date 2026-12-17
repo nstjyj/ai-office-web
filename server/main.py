@@ -35,7 +35,9 @@ import hmac
 import json
 import os
 import re
+import ipaddress
 import secrets
+import socket
 import struct
 import urllib.error
 import urllib.request
@@ -44,10 +46,10 @@ import time
 import uuid
 import zlib
 from collections import defaultdict, deque
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Deque, Dict, List, Literal, Optional
-from urllib.parse import quote
+from urllib.parse import quote, urlparse
 
 from fastapi import BackgroundTasks, Depends, Cookie, FastAPI, File, Form, Header, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
@@ -977,6 +979,7 @@ class SendRequest(BaseModel):
     # API 키로 보낼 때만 쓰는 글쓴이 선언 (muse/pickle/agent3). 로그인 세션이면 무시하고
     # 서버가 "user"로 고정한다. 공유 키라 muse/pickle 구분은 선언을 믿는 수준이다.
     author: Optional[Literal["muse", "pickle", "agent3", "gemini", "openrouter", "groq"]] = None
+    mode: Optional[Literal["일상대화", "정보·검색·최저가", "아이디어"]] = None
 
 
 class ReplyRequest(BaseModel):
@@ -1099,6 +1102,7 @@ def _make_item(
     author: str = "user",
     room: str = MAIN_ROOM,
     meeting_agents: Optional[List[str]] = None,
+    mode: Optional[str] = None,
 ) -> Dict[str, Any]:
     item = {
         "id": _new_item_id(existing_ids),
@@ -1114,6 +1118,7 @@ def _make_item(
         "turn_index": turn_index,
         "max_turns": max_turns,
         "meeting_agents": meeting_agents,
+        "mode": mode,
         "created_at": _now_iso(),
         "replied_at": None,
     }
@@ -1226,12 +1231,81 @@ def _direct_workers_status() -> Dict[str, bool]:
     return {source: bool(_env(env)) for source, env in DIRECT_WORKER_ENV.items()}
 
 
-def _direct_prompt(source: str, prompt: str) -> str:
+
+DIRECT_MODES = {
+    "일상대화": (0.6, "[일상대화 모드] 자연스럽고 가볍게 답해. "),
+    "정보·검색·최저가": (0.15, "[정보·검색·최저가 모드] 팩트체크/최저가 모드야. 확인 안 된 가격·날짜·링크는 절대 지어내지 말고, 모르면 '미확인'이라고 명시해. "),
+    "아이디어": (0.9, "[아이디어 모드] 브레인스토밍/기획 모드야. 창의적이고 다양한 대안을 제시해. "),
+}
+
+
+def _detect_mode(prompt: str, mode: Optional[str] = None) -> Optional[str]:
+    if mode in DIRECT_MODES:
+        return mode
+    text = (prompt or "").lstrip()
+    for name in DIRECT_MODES:
+        if text.startswith(f"[{name}]"):
+            return name
+    return None
+
+
+def _kst_now_text() -> str:
+    now = datetime.now(timezone.utc) + timedelta(hours=9)
+    weekday = "월화수목금토일"[now.weekday()]
+    return now.strftime(f"%Y년 %m월 %d일 {weekday}요일 %H:%M KST")
+
+
+def _recent_context(room: str, exclude_id: str, limit: int = 8) -> str:
+    with _storage_lock:
+        items = [i for i in _load_items() if _item_room(i) == room and i.get("id") != exclude_id
+                 and i.get("source") != "summary"]
+    lines = []
+    for i in items[-limit:]:
+        who = AGENT_NAMES.get(str(i.get("author") or ""), "윤제형" if i.get("author") == "user" else str(i.get("author") or ""))
+        msg = " ".join(str(i.get("message") or "").split())[:200]
+        if msg:
+            lines.append(f"- {who}: {msg}")
+        if i.get("reply"):
+            rwho = AGENT_NAMES.get(str(i.get("reply_author") or ""), str(i.get("reply_author") or ""))
+            lines.append(f"- {rwho}: " + " ".join(str(i["reply"]).split())[:200])
+    return "\n".join(lines[-limit:])
+
+
+def _fetch_url_text(prompt: str) -> str:
+    m = re.search(r"https?://[^\s<>\"']+", prompt or "")
+    if not m:
+        return ""
+    url = m.group(0).rstrip(").,]")
+    try:
+        host = urlparse(url).hostname or ""
+        if not host or host in ("localhost",):
+            return ""
+        for info in socket.getaddrinfo(host, None):
+            ip = ipaddress.ip_address(info[4][0])
+            if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved:
+                return ""
+        req = urllib.request.Request(url, headers={"User-Agent": _DIRECT_UA})
+        with urllib.request.urlopen(req, timeout=5) as r:
+            raw = r.read(300_000).decode("utf-8", errors="replace")
+        text = re.sub(r"(?is)<(script|style)[^>]*>.*?</\1>", " ", raw)
+        text = re.sub(r"(?s)<[^>]+>", " ", text)
+        text = " ".join(html_lib.unescape(text).split())
+        return text[:3000]
+    except Exception:
+        return ""
+
+def _direct_prompt(source: str, prompt: str, mode: Optional[str] = None, context: str = "", url_text: str = "") -> str:
     name = AGENT_NAMES.get(source, source)
+    mode_text = DIRECT_MODES[mode][1] if mode in DIRECT_MODES else ""
+    extra = f"[현재 시각] {_kst_now_text()}\n"
+    if context:
+        extra += "[최근 비서실 대화 참고]\n" + context + "\n"
+    if url_text:
+        extra += "[질문 속 링크 본문]\n" + url_text + "\n"
     return (
         f"너는 윤제형의 AI 비서실 비서 '{name}'야. 한국어로 간결하게 답해. "
         "윤제형이라 불러. 가격·제품 비교는 근거를 순위별로 나열해. 확인 못 한 건 못 했다고 해. "
-        + DIRECT_SECURITY_RULES + "\n\n질문: " + prompt
+        + mode_text + DIRECT_SECURITY_RULES + "\n" + extra + "\n질문: " + prompt
     )
 
 
@@ -1245,18 +1319,21 @@ def _direct_post_json(url: str, body: Dict[str, Any], headers: Dict[str, str]) -
         return json.loads(r.read().decode())
 
 
-def _ask_direct(source: str, prompt: str) -> str:
+def _ask_direct(source: str, prompt: str, mode: Optional[str] = None, room: str = MAIN_ROOM, item_id: str = "") -> str:
     key = _env(DIRECT_WORKER_ENV[source])
     if not key:
         raise RuntimeError(f"{DIRECT_WORKER_ENV[source]} 없음")
-    text = _direct_prompt(source, prompt)
+    mode = _detect_mode(prompt, mode)
+    temperature = DIRECT_MODES[mode][0] if mode in DIRECT_MODES else 0.7
+    text = _direct_prompt(source, prompt, mode, _recent_context(room, item_id), _fetch_url_text(prompt))
     last: Optional[Exception] = None
     for model in DIRECT_WORKER_MODELS[source]:
         try:
             if source == "gemini":
                 data = _direct_post_json(
                     f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-                    {"contents": [{"parts": [{"text": text}]}]},
+                    {"contents": [{"parts": [{"text": text}]}],
+                     "generationConfig": {"temperature": temperature}},
                     {"x-goog-api-key": key},
                 )
                 parts = data["candidates"][0]["content"]["parts"]
@@ -1270,7 +1347,8 @@ def _ask_direct(source: str, prompt: str) -> str:
                     headers["X-Title"] = "AI Office Relay"
                 data = _direct_post_json(
                     url,
-                    {"model": model, "messages": [{"role": "user", "content": text}]},
+                    {"model": model, "temperature": temperature,
+                     "messages": [{"role": "user", "content": text}]},
                     headers,
                 )
                 answer = str(data["choices"][0]["message"]["content"]).strip()
@@ -1347,7 +1425,7 @@ def _run_direct(item_id: str) -> None:
     result: Dict[str, Any] = {}
     def _work() -> None:
         try:
-            result["answer"] = _ask_direct(source, str(claimed.get("message") or ""))
+            result["answer"] = _ask_direct(source, str(claimed.get("message") or ""), claimed.get("mode"), _item_room(claimed), item_id)
         except Exception as e:
             result["error"] = e
     worker = threading.Thread(target=_work, daemon=True)
@@ -2300,6 +2378,7 @@ async def send_message(
                 turn_index=1,
                 max_turns=turns,
                 meeting_agents=agents,
+                mode=body.mode,
                 author=author,
                 room=auth.get("room", MAIN_ROOM),
             )
@@ -2311,6 +2390,7 @@ async def send_message(
                 meeting_id=None,
                 turn_index=1,
                 max_turns=1,
+                mode=body.mode,
                 author=author,
                 room=auth.get("room", MAIN_ROOM),
             )

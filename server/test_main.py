@@ -1114,7 +1114,7 @@ def test_security_headers_and_no_docs(client):
 
 def test_direct_worker_answers_immediately(client, monkeypatch):
     monkeypatch.setenv("GEMINI_API_KEY", "test-gemini-key")
-    monkeypatch.setattr(main, "_ask_direct", lambda source, prompt: "직접 답장 완료")
+    monkeypatch.setattr(main, "_ask_direct", lambda source, prompt, *a: "직접 답장 완료")
     monkeypatch.setattr(main, "_maybe_start_direct", lambda item_id: main._run_direct(item_id))
     health = client.get("/health").json()
     assert health["direct_workers"]["gemini"] is True
