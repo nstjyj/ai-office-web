@@ -1103,7 +1103,7 @@
         const todayKst = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul" }).format(new Date());
         const todayCount = mine.filter(i => i.replied_at &&
           new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul" }).format(new Date(i.replied_at)) === todayKst).length;
-        const limits = { groq: 1000, openrouter: 50 };
+        const limits = { groq: 100, openrouter: 50 };
         const cap = key.charAt(0).toUpperCase() + key.slice(1);
         const el = document.getElementById(`remain${cap}`);
         if (el) el.innerText = limits[key] != null ? `남은 ${Math.max(0, limits[key] - todayCount)}회` : (key === "gemini" ? `오늘 ${todayCount}답` : "");
