@@ -2232,7 +2232,7 @@ def _render_agent3_inbox(room: str, link_s: str, done: str = "") -> HTMLResponse
         )
     if not pending:
         parts.append('<div class="card">대기 중인 질문이 없어요. 🎉</div>')
-    for item in pending[-1:]:
+    for item in pending[:1]:
         progress_html = (
             f'<p class="muted">진행 상태: {_esc(item.get("progress"))}</p>'
             if item.get("progress") else ""
@@ -2381,6 +2381,7 @@ async def agent3_form_reply(
     if not text:
         return _agent3_error_page("답변을 적어주세요.", 400, auth["link_s"])
     next_item: Optional[Dict[str, Any]] = None
+    has_more_agent3 = False
     try:
         with _storage_lock:
             items, item = _agent3_form_item(auth["room"], id)
@@ -2392,6 +2393,12 @@ async def agent3_form_reply(
             next_item = _next_meeting_item(items, item)
             if next_item is not None:
                 items.append(next_item)
+            has_more_agent3 = any(
+                _item_room(x) == auth["room"]
+                and x.get("source") == "agent3"
+                and x.get("status") == "pending"
+                for x in items
+            )
             _save_items(items)
     except HTTPException as exc:
         return _agent3_error_page(str(exc.detail), exc.status_code, auth["link_s"])
@@ -2532,22 +2539,6 @@ async def send_message(
             item["status"] = "done"
             item["acked"] = True
             item["replied_at"] = _now_iso()
-
-        # 새 버드(agent3) 요청이 오면 같은 방의 기존 미완료 버드 요청은 자동 정리해 중복 혼선을 막는다.
-        if item.get("source") == "agent3":
-            item_room = _item_room(item)
-            for old in items:
-                if (
-                    _item_room(old) == item_room
-                    and old.get("source") == "agent3"
-                    and old.get("status") == "pending"
-                ):
-                    old["status"] = "done"
-                    old["progress"] = None
-                    old["reply"] = "(새 요청으로 자동 정리됨)"
-                    old["reply_author"] = "system"
-                    old["replied_at"] = _now_iso()
-                    old["acked"] = True
 
         items.append(item)
         _save_items(items)
@@ -2721,6 +2712,14 @@ async def reply_item(
                 _item_room(item),
             )
         _maybe_start_direct(str(next_item.get("id") or ""))
+    if has_more_agent3 and (next_item is None or next_item.get("source") != "agent3"):
+        background_tasks.add_task(
+            _send_push_notifications,
+            "[버드 깨우기] AI 비서실",
+            "버드 깨우기: 대기 중인 다음 요청이 있습니다.",
+            "",
+            auth["room"],
+        )
     return {"ok": True, "item": item, "next_item": next_item}
 
 
