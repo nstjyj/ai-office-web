@@ -2673,6 +2673,44 @@ async def reply_item(
     return {"ok": True, "item": item, "next_item": next_item}
 
 
+class CancelRequest(BaseModel):
+    id: Optional[str] = None
+    meeting_id: Optional[str] = None
+
+
+@app.post("/api/muse-chat/cancel")
+async def cancel_item(
+    body: CancelRequest,
+    authorization: Optional[str] = Header(default=None),
+    x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
+    agent3_session: Optional[str] = Cookie(default=None),
+) -> Dict[str, Any]:
+    auth = require_auth(authorization, x_api_key, agent3_session)
+    room = auth.get("room", MAIN_ROOM)
+    if not body.id and not body.meeting_id:
+        raise HTTPException(status_code=400, detail="id 또는 meeting_id가 필요합니다.")
+    canceled = 0
+    with _storage_lock:
+        items = _load_items()
+        for item in items:
+            if _item_room(item) != room or item.get("status") != "pending":
+                continue
+            if (body.id and item.get("id") == body.id) or (
+                body.meeting_id and item.get("meeting_id") == body.meeting_id
+            ):
+                item["status"] = "done"
+                item["progress"] = None
+                item["direct_processing"] = None
+                item["reply"] = "(사용자 요청으로 중지됨)"
+                item["reply_author"] = "system"
+                item["replied_at"] = _now_iso()
+                item["acked"] = True
+                canceled += 1
+        if canceled:
+            _save_items(items)
+    return {"ok": True, "canceled": canceled}
+
+
 @app.post("/api/muse-chat/progress")
 async def progress_item(
     body: ProgressRequest,
