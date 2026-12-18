@@ -1143,10 +1143,10 @@ def _auto_meeting_agents(topic: str) -> List[str]:
 
 def _expire_stuck_agent3_meeting_turns(
     items: List[Dict[str, Any]], timeout_sec: int = 180
-) -> bool:
-    """자동 회의에서 버드(agent3) 차례가 일정 시간(기본 3분) 응답이 없으면 자동 통과해 다음 비서(짠지)로 넘긴다."""
+) -> List[str]:
+    """자동 회의에서 버드(agent3) 차례가 일정 시간(기본 3분) 응답이 없으면 자동 통과해 다음 비서로 넘긴다. 새로 생성된 next_item id 목록을 반환한다."""
     now = datetime.now(timezone.utc)
-    changed = False
+    new_ids: List[str] = []
     for item in list(items):
         if (
             item.get("status") != "pending"
@@ -1188,8 +1188,10 @@ def _expire_stuck_agent3_meeting_turns(
         next_item = _next_meeting_item(items, proxy_completed)
         if next_item is not None:
             items.append(next_item)
-        changed = True
-    return changed
+            new_ids.append(str(next_item.get("id") or ""))
+        else:
+            new_ids.append("")
+    return new_ids
 
 
 def _next_meeting_item(
@@ -2573,8 +2575,12 @@ async def pending_items(
     room = auth.get("room", MAIN_ROOM)
     with _storage_lock:
         all_items = _load_items()
-        if _expire_stuck_agent3_meeting_turns(all_items):
+        expired_next_ids = _expire_stuck_agent3_meeting_turns(all_items)
+        if expired_next_ids:
             _save_items(all_items)
+    for nid in expired_next_ids:
+        if nid:
+            _maybe_start_direct(nid)
     items = [item for item in all_items if item.get("status") == "pending" and _item_room(item) == room]
     # 전용 키 에이전트는 자기 몫 항목만 읽는다.
     if auth.get("agent") in AGENT_SOURCES:
@@ -2741,11 +2747,16 @@ async def ack_items(
 
 
 def _feed_items(auth: Dict[str, Any]) -> List[Dict[str, Any]]:
+    new_ids: List[str] = []
     with _storage_lock:
         all_items = _load_items()
-        if _expire_stuck_agent3_meeting_turns(all_items):
+        new_ids = _expire_stuck_agent3_meeting_turns(all_items)
+        if new_ids:
             _save_items(all_items)
         items = [i for i in all_items if _item_room(i) == auth.get("room", MAIN_ROOM)]
+    for nid in new_ids:
+        if nid:
+            _maybe_start_direct(nid)
     if auth.get("agent") == "agent3":
         items = [i for i in items if i.get("source") == "agent3"]
     return items[-100:]
