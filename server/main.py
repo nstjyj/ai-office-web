@@ -1136,8 +1136,59 @@ def _meeting_topic(message: str) -> str:
 
 
 def _auto_meeting_agents(topic: str) -> List[str]:
-    """모든 비서가 차례대로 이전 의견을 수정·보완하며 대화하고, 버드는 맨 마지막(무응답 시에도 통과)에 둔다."""
-    return ["gemini", "groq", "openrouter", "agent-room", "agent3"]
+    """모든 비서가 차례대로 이전 의견을 수정·보완하며 대화하고, 버드는 무응답 통과 후 마지막에 짠지가 정리한다."""
+    return ["gemini", "groq", "openrouter", "agent-room", "agent3", "pickle"]
+
+
+def _expire_stuck_agent3_meeting_turns(
+    items: List[Dict[str, Any]], timeout_sec: int = 180
+) -> bool:
+    """자동 회의에서 버드(agent3) 차례가 일정 시간(기본 3분) 응답이 없으면 자동 통과해 다음 비서(짠지)로 넘긴다."""
+    now = datetime.now(timezone.utc)
+    changed = False
+    for item in list(items):
+        if (
+            item.get("status") != "pending"
+            or item.get("source") != "agent3"
+            or not item.get("meeting_id")
+            or int(item.get("max_turns") or 1) < 2
+        ):
+            continue
+        created_raw = str(item.get("created_at") or "")
+        if not created_raw:
+            continue
+        try:
+            created_dt = datetime.fromisoformat(created_raw.replace("Z", "+00:00"))
+            if created_dt.tzinfo is None:
+                created_dt = created_dt.replace(tzinfo=timezone.utc)
+        except ValueError:
+            continue
+        if (now - created_dt).total_seconds() < timeout_sec:
+            continue
+
+        mid = str(item.get("meeting_id"))
+        prev_valid = ""
+        for prev in items:
+            if (
+                str(prev.get("meeting_id") or "") == mid
+                and prev.get("status") == "done"
+                and prev.get("reply_author") != "system"
+                and str(prev.get("reply") or "").strip()
+            ):
+                prev_valid = str(prev.get("reply") or "").strip()
+
+        item["status"] = "done"
+        item["reply"] = "(버드 무응답으로 자동 통과)"
+        item["reply_author"] = "system"
+        item["replied_at"] = _now_iso()
+        item["acked"] = True
+
+        proxy_completed = {**item, "reply": prev_valid or "(직전 의견 없음)"}
+        next_item = _next_meeting_item(items, proxy_completed)
+        if next_item is not None:
+            items.append(next_item)
+        changed = True
+    return changed
 
 
 def _next_meeting_item(
@@ -2496,6 +2547,8 @@ async def pending_items(
     room = auth.get("room", MAIN_ROOM)
     with _storage_lock:
         all_items = _load_items()
+        if _expire_stuck_agent3_meeting_turns(all_items):
+            _save_items(all_items)
     items = [item for item in all_items if item.get("status") == "pending" and _item_room(item) == room]
     # 전용 키 에이전트는 자기 몫 항목만 읽는다.
     if auth.get("agent") in AGENT_SOURCES:
@@ -2655,7 +2708,10 @@ async def ack_items(
 
 def _feed_items(auth: Dict[str, Any]) -> List[Dict[str, Any]]:
     with _storage_lock:
-        items = [i for i in _load_items() if _item_room(i) == auth.get("room", MAIN_ROOM)]
+        all_items = _load_items()
+        if _expire_stuck_agent3_meeting_turns(all_items):
+            _save_items(all_items)
+        items = [i for i in all_items if _item_room(i) == auth.get("room", MAIN_ROOM)]
     if auth.get("agent") == "agent3":
         items = [i for i in items if i.get("source") == "agent3"]
     return items[-100:]
