@@ -1141,16 +1141,28 @@ def _auto_meeting_agents(topic: str) -> List[str]:
     return ["agent3", "gemini", "groq", "openrouter", "agent-room", "pickle"]
 
 
+MEETING_TURN_TIMEOUTS = {
+    "gemini": 120,
+    "groq": 120,
+    "openrouter": 120,
+    "agent3": 300,
+    "agent-room": 360,
+    "pickle": 480,
+}
+
+
 def _expire_stuck_agent3_meeting_turns(
     items: List[Dict[str, Any]], timeout_sec: int = 300
 ) -> List[str]:
-    """자동 회의에서 버드(agent3) 차례가 일정 시간(기본 5분) 응답이 없으면 자동 통과해 다음 비서로 넘긴다. 새로 생성된 next_item id 목록을 반환한다."""
+    """자동 회의에서 비서 차례가 제한 시간 내 응답이 없으면 자동 통과해 다음 비서로 넘긴다. 새로 생성된 next_item id 목록을 반환한다."""
     now = datetime.now(timezone.utc)
     new_ids: List[str] = []
     for item in list(items):
+        src = str(item.get("source") or "")
+        limit_sec = MEETING_TURN_TIMEOUTS.get(src)
         if (
             item.get("status") != "pending"
-            or item.get("source") != "agent3"
+            or limit_sec is None
             or not item.get("meeting_id")
             or int(item.get("max_turns") or 1) < 2
         ):
@@ -1164,7 +1176,7 @@ def _expire_stuck_agent3_meeting_turns(
                 created_dt = created_dt.replace(tzinfo=timezone.utc)
         except ValueError:
             continue
-        if (now - created_dt).total_seconds() < timeout_sec:
+        if (now - created_dt).total_seconds() < limit_sec:
             continue
 
         mid = str(item.get("meeting_id"))
@@ -1178,8 +1190,10 @@ def _expire_stuck_agent3_meeting_turns(
             ):
                 prev_valid = str(prev.get("reply") or "").strip()
 
+        who = AGENT_NAMES.get(src, src)
         item["status"] = "done"
-        item["reply"] = "(버드 무응답으로 자동 통과)"
+        item["direct_processing"] = None
+        item["reply"] = f"({who} 무응답으로 자동 통과)"
         item["reply_author"] = "system"
         item["replied_at"] = _now_iso()
         item["acked"] = True
@@ -1512,9 +1526,29 @@ def _run_direct(item_id: str) -> None:
     worker.start()
     worker.join(timeout=60)
     if worker.is_alive() or "answer" not in result:
+        if claimed.get("meeting_id") and int(claimed.get("max_turns") or 1) >= 2:
+            who = AGENT_NAMES.get(source, source)
+            done = _complete_direct(item_id, claim, f"({who} 사용량 한도·오류로 자동 통과)")
+            if done and done.get("next_item"):
+                nxt = done["next_item"]
+                if nxt.get("source") == "agent3":
+                    try:
+                        _send_push_notifications(
+                            "[버드 깨우기] AI 비서실",
+                            "버드 깨우기: 버드 차례가 시작됩니다.",
+                            "",
+                            _item_room(done["item"]),
+                        )
+                    except Exception:
+                        pass
+                _maybe_start_direct(str(nxt.get("id") or ""))
+            return
         _release_direct(item_id, claim)
         return
     answer = str(result["answer"])
+    used_mode = _detect_mode(str(claimed.get("message") or ""), claimed.get("mode"))
+    if used_mode and f"[{used_mode} 모드]" not in answer:
+        answer = f"{answer.rstrip()}\n\n— [{used_mode} 모드]"
     done = _complete_direct(item_id, claim, answer)
     if done is None:
         return
