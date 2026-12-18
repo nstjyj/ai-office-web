@@ -2100,7 +2100,7 @@
         targetToggle.setAttribute("aria-expanded", roomTargetsOpen ? "true" : "false");
       }
       if (isMeeting) {
-        guide.innerText = `🤝 자동 회의 모드 (${turns}턴): 장아인 ↔ 피클이 번갈아 ${turns}턴 동안 논의합니다.`;
+        guide.innerText = `🤝 자동 회의 모드 (${turns}턴 · ${turns * 6}명 순서): 제미나이 → 그록 → 오픈라우터 → 장아인 → 버드 → 짠지 순으로 ${turns}바퀴 논의합니다.`;
         input.placeholder = `자동 회의(${turns}턴) 주제를 입력하세요...`;
       } else {
         input.placeholder = "1회 질문을 입력하세요...";
@@ -2126,7 +2126,7 @@
             body: JSON.stringify({
               message,
               source: pendingReplySource || "agent-room",
-              meeting_turns: pendingReplySource ? 1 : turns
+              meeting_turns: pendingReplySource ? 1 : turns * 6
             })
           });
         } else {

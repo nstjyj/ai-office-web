@@ -975,7 +975,7 @@ class TaskStatusRequest(BaseModel):
 class SendRequest(BaseModel):
     message: str = Field(min_length=1, max_length=4000)
     source: Source = "web"
-    meeting_turns: int = Field(default=1, ge=1, le=10)
+    meeting_turns: int = Field(default=1, ge=1, le=24)
     # API 키로 보낼 때만 쓰는 글쓴이 선언 (muse/pickle/agent3). 로그인 세션이면 무시하고
     # 서버가 "user"로 고정한다. 공유 키라 muse/pickle 구분은 선언을 믿는 수준이다.
     author: Optional[Literal["muse", "pickle", "agent3", "gemini", "openrouter", "groq"]] = None
