@@ -1,4 +1,4 @@
-/* AI 비서실 웹 푸시 서비스워커 — v2026-12-18-6agent-relay-turns */
+/* AI 비서실 웹 푸시 서비스워커 — v2026-12-18-custom-meeting-agents */
 self.addEventListener("install", (event) => {
   self.skipWaiting();
 });

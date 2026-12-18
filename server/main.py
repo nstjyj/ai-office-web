@@ -976,6 +976,7 @@ class SendRequest(BaseModel):
     message: str = Field(min_length=1, max_length=4000)
     source: Source = "web"
     meeting_turns: int = Field(default=1, ge=1, le=24)
+    meeting_agents: Optional[List[Source]] = None
     # API 키로 보낼 때만 쓰는 글쓴이 선언 (muse/pickle/agent3). 로그인 세션이면 무시하고
     # 서버가 "user"로 고정한다. 공유 키라 muse/pickle 구분은 선언을 믿는 수준이다.
     author: Optional[Literal["muse", "pickle", "agent3", "gemini", "openrouter", "groq"]] = None
@@ -2446,7 +2447,13 @@ async def send_message(
 
         if body.source == "agent-room" and body.meeting_turns >= 2:
             meeting_id = uuid.uuid4().hex[:12]
-            agents = _auto_meeting_agents(message)
+            base_order = _auto_meeting_agents(message)
+            if body.meeting_agents:
+                wanted = set(body.meeting_agents)
+                filtered = [a for a in base_order if a in wanted]
+                agents = filtered if len(filtered) >= 2 else base_order
+            else:
+                agents = base_order
             turns = max(body.meeting_turns, len(agents))
             item = _make_item(
                 existing_ids=existing_ids,

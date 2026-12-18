@@ -1063,7 +1063,7 @@
     }
     let agent3Invited = false;
 
-    let selectedTargets = new Set(JSON.parse(localStorage.getItem("ai_office_targets") || "[\"web\"]"));
+    let selectedTargets = new Set(JSON.parse(localStorage.getItem("ai_office_targets") || JSON.stringify(["web", "pickle", "agent3", "gemini", "openrouter", "groq"])));
     let hiddenIds = new Set();
     let directiveTimer = null;
     let roomTimer = null;
@@ -1538,8 +1538,13 @@
       });
       localStorage.setItem("ai_office_targets", JSON.stringify([...selectedTargets]));
       const guide = document.getElementById("modeGuide");
-      if (guide && localStorage.getItem("ai_office_meeting") !== "true") {
-        guide.innerText = "💬 1회 질문: " + (picked.length === ALL_TARGETS.length ? "모두" : picked.join(" + ")) + "한테 보냅니다.";
+      if (guide) {
+        if (localStorage.getItem("ai_office_meeting") === "true") {
+          const t = parseInt(localStorage.getItem("ai_office_turns") || "2", 10);
+          applyComposerUI(true, [1, 2, 3, 4].includes(t) ? t : 2);
+        } else {
+          guide.innerText = "💬 1회 질문: " + (picked.length === ALL_TARGETS.length ? "모두" : picked.join(" + ")) + "한테 보냅니다.";
+        }
       }
     }
 
@@ -2080,6 +2085,13 @@
       applyComposerUI(true, turns);
     }
 
+    const MEETING_ORDER = ["gemini", "groq", "openrouter", "web", "agent3", "pickle"];
+    const MEETING_NAMES = { gemini: "제미나이", groq: "그록", openrouter: "오픈라우터", web: "장아인", agent3: "버드", pickle: "짠지" };
+
+    function getChosenMeetingTargets() {
+      return MEETING_ORDER.filter(t => selectedTargets.has(t));
+    }
+
     function applyComposerUI(isMeeting, turns) {
       document.getElementById("btnModeSingle").className = !isMeeting ? "mode-btn active" : "mode-btn";
       document.getElementById("btnModeMeeting").className = isMeeting ? "mode-btn active" : "mode-btn";
@@ -2092,15 +2104,21 @@
       const guide = document.getElementById("modeGuide");
       const input = document.getElementById("roomInput");
       const roomTargets = document.getElementById("roomTargetRow");
-      if (roomTargets) roomTargets.style.display = (!isMeeting && roomTargetsOpen) ? "flex" : "none";
+      if (roomTargets) roomTargets.style.display = roomTargetsOpen ? "flex" : "none";
       const targetToggle = document.getElementById("roomTargetToggleBtn");
       if (targetToggle) {
-        targetToggle.style.display = isMeeting ? "none" : "";
+        targetToggle.style.display = "";
         targetToggle.innerText = roomTargetsOpen ? "비서 선택 ▲" : "비서 선택 ▼";
         targetToggle.setAttribute("aria-expanded", roomTargetsOpen ? "true" : "false");
       }
       if (isMeeting) {
-        guide.innerText = `🤝 자동 회의 모드 (${turns}턴 · ${turns * 6}명 순서): 제미나이 → 그록 → 오픈라우터 → 장아인 → 버드 → 짠지 순으로 ${turns}바퀴 논의합니다.`;
+        const chosen = getChosenMeetingTargets();
+        if (chosen.length < 2) {
+          guide.innerText = "⚠️ 자동 회의는 2명 이상 선택해야 합니다. (비서 선택 ▼에서 추가하거나 모두를 누르세요)";
+        } else {
+          const namesStr = chosen.map(t => MEETING_NAMES[t]).join(" → ");
+          guide.innerText = `🤝 자동 회의 모드 (${turns}턴 · ${turns * chosen.length}회): ${namesStr} 순으로 ${turns}바퀴 논의합니다.`;
+        }
         input.placeholder = `자동 회의(${turns}턴) 주제를 입력하세요...`;
       } else {
         input.placeholder = "1회 질문을 입력하세요...";
@@ -2112,21 +2130,28 @@
       const inp = document.getElementById("roomInput");
       const text = inp.value.trim();
       if (!text && !selectedFiles.room.length) return;
-      inp.value = "";
 
       const isMeeting = localStorage.getItem("ai_office_meeting") === "true";
       const turns = isMeeting ? parseInt(localStorage.getItem("ai_office_turns") || "2", 10) : 1;
+      const chosen = getChosenMeetingTargets();
+      if (!pendingReplySource && isMeeting && chosen.length < 2) {
+        alert("자동 회의는 비서를 2명 이상 선택해 주세요!");
+        return;
+      }
+      inp.value = "";
 
       try {
         const uploaded = await uploadSelectedFiles("room");
         const message = (text || "첨부파일을 확인해 주세요.") + attachmentLines(uploaded);
         if (pendingReplySource || isMeeting) {
+          const meetingAgents = chosen.map(t => t === "web" ? "agent-room" : t);
           await apiFetch("/api/muse-chat/send", {
             method: "POST",
             body: JSON.stringify({
               message,
               source: pendingReplySource || "agent-room",
-              meeting_turns: pendingReplySource ? 1 : turns * 6
+              meeting_turns: pendingReplySource ? 1 : turns * meetingAgents.length,
+              meeting_agents: pendingReplySource ? undefined : meetingAgents
             })
           });
         } else {
