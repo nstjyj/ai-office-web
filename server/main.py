@@ -1136,19 +1136,8 @@ def _meeting_topic(message: str) -> str:
 
 
 def _auto_meeting_agents(topic: str) -> List[str]:
-    """안건 키워드로 특화 비서를 자동 선택한다. 버드는 느려서 네이버 특화일 때만."""
-    t = topic.lower()
-    rules = [
-        (("네이버", "블로그", "카페", "후기", "지도", "플레이스"), ["agent3", "agent-room", "pickle"]),
-        (("가격", "최저가", "쇼핑", "구매", "할인", "쿠폰"), ["agent-room", "pickle", "agent3", "groq"]),
-        (("인쇄", "견적", "영업", "메일", "거래처", "납품"), ["agent-room", "pickle", "gemini"]),
-        (("보안", "서버", "코드", "앱", "개발", "버그", "배포"), ["agent-room", "pickle", "openrouter", "groq"]),
-        (("글", "문구", "홍보", "마케팅", "광고", "리뷰"), ["gemini", "agent-room", "pickle"]),
-    ]
-    for keywords, agents in rules:
-        if any(k in t for k in keywords):
-            return agents
-    return ["pickle", "agent-room", "gemini", "groq", "openrouter"]
+    """모든 비서가 차례대로 이전 의견을 수정·보완하며 대화하고, 버드는 맨 마지막(무응답 시에도 통과)에 둔다."""
+    return ["gemini", "groq", "openrouter", "agent-room", "agent3"]
 
 
 def _next_meeting_item(
