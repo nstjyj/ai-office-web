@@ -1137,8 +1137,8 @@ def _meeting_topic(message: str) -> str:
 
 
 def _auto_meeting_agents(topic: str) -> List[str]:
-    """모든 비서가 차례대로 이전 의견을 수정·보완하며 대화하고, 버드는 무응답 통과 후 마지막에 짠지가 정리한다."""
-    return ["gemini", "groq", "openrouter", "agent-room", "agent3", "pickle"]
+    """버드가 실시간 팩트로 물꼬를 트고, 제미나이·그록·오픈라우터·장아인이 보완·검증한 뒤 짠지가 최종 정리한다."""
+    return ["agent3", "gemini", "groq", "openrouter", "agent-room", "pickle"]
 
 
 def _expire_stuck_agent3_meeting_turns(
@@ -1512,8 +1512,8 @@ def _run_direct(item_id: str) -> None:
         if next_item.get("source") == "agent3":
             try:
                 _send_push_notifications(
-                    "[버드 실행] AI 비서실",
-                    "버드 실행: 직전 비서 답변이 끝나 버드 차례입니다.",
+                    "[버드 깨우기] AI 비서실",
+                    "버드 깨우기: 버드 차례가 시작됩니다.",
                     "",
                     _item_room(done["item"]),
                 )
@@ -2655,8 +2655,8 @@ async def reply_item(
         if next_item.get("source") == "agent3":
             background_tasks.add_task(
                 _send_push_notifications,
-                "[버드 실행] AI 비서실",
-                "버드 실행: 직전 비서 답변이 끝나 버드 차례입니다.",
+                "[버드 깨우기] AI 비서실",
+                "버드 깨우기: 버드 차례가 시작됩니다.",
                 "",
                 _item_room(item),
             )
