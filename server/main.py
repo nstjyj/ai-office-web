@@ -2445,6 +2445,20 @@ async def send_message(
             auth.get("email", ""),
             auth.get("room", MAIN_ROOM),
         )
+    # 자동 회의에 버드(agent3)가 포함돼 있거나 버드에게 직접 질문할 때,
+    # 폰 매크로드로이드가 버드를 미리 깨워둘 수 있도록 본인 구독 포함 깨우기 푸시를 보낸다.
+    meeting_agents = item.get("meeting_agents") or []
+    if (
+        (body.source == "agent-room" and body.meeting_turns >= 2 and "agent3" in meeting_agents)
+        or body.source == "agent3"
+    ):
+        background_tasks.add_task(
+            _send_push_notifications,
+            "[버드 깨우기] AI 비서실",
+            "버드 깨우기: 비서실 회의를 시작합니다.",
+            "",
+            auth.get("room", MAIN_ROOM),
+        )
     if item.get("status") == "pending":
         _maybe_start_direct(str(item.get("id") or ""))
     return {"ok": True, "item": item}
