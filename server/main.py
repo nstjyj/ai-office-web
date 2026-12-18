@@ -1508,6 +1508,16 @@ def _run_direct(item_id: str) -> None:
         pass
     next_item = done.get("next_item")
     if next_item:
+        if next_item.get("source") == "agent3":
+            try:
+                _send_push_notifications(
+                    "[버드 실행] AI 비서실",
+                    "버드 실행: 직전 비서 답변이 끝나 버드 차례입니다.",
+                    "",
+                    _item_room(done["item"]),
+                )
+            except Exception:
+                pass
         _maybe_start_direct(str(next_item.get("id") or ""))
 
 
@@ -2498,17 +2508,21 @@ async def send_message(
             auth.get("email", ""),
             auth.get("room", MAIN_ROOM),
         )
-    # 자동 회의에 버드(agent3)가 포함돼 있거나 버드에게 직접 질문할 때,
-    # 폰 매크로드로이드가 버드를 미리 깨워둘 수 있도록 본인 구독 포함 깨우기 푸시를 보낸다.
+    # 1대1 지시(agent3)는 즉시 실행 푸시, 버드 포함 대화(토론) 시작 시엔 미리 깨우기 푸시를 보낸다.
     meeting_agents = item.get("meeting_agents") or []
-    if (
-        (body.source == "agent-room" and body.meeting_turns >= 2 and "agent3" in meeting_agents)
-        or body.source == "agent3"
-    ):
+    if body.source == "agent3":
+        background_tasks.add_task(
+            _send_push_notifications,
+            "[버드 실행] AI 비서실",
+            "버드 즉시 실행: 1대1 지시가 도착했습니다.",
+            "",
+            auth.get("room", MAIN_ROOM),
+        )
+    elif body.source == "agent-room" and body.meeting_turns >= 2 and "agent3" in meeting_agents:
         background_tasks.add_task(
             _send_push_notifications,
             "[버드 깨우기] AI 비서실",
-            "버드 깨우기: 비서실 회의를 시작합니다.",
+            "버드 깨우기: 비서실 대화를 시작합니다.",
             "",
             auth.get("room", MAIN_ROOM),
         )
@@ -2631,6 +2645,14 @@ async def reply_item(
         _item_room(item),
     )
     if next_item is not None:
+        if next_item.get("source") == "agent3":
+            background_tasks.add_task(
+                _send_push_notifications,
+                "[버드 실행] AI 비서실",
+                "버드 실행: 직전 비서 답변이 끝나 버드 차례입니다.",
+                "",
+                _item_room(item),
+            )
         _maybe_start_direct(str(next_item.get("id") or ""))
     return {"ok": True, "item": item, "next_item": next_item}
 
