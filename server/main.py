@@ -1142,9 +1142,9 @@ def _auto_meeting_agents(topic: str) -> List[str]:
 
 
 def _expire_stuck_agent3_meeting_turns(
-    items: List[Dict[str, Any]], timeout_sec: int = 180
+    items: List[Dict[str, Any]], timeout_sec: int = 300
 ) -> List[str]:
-    """자동 회의에서 버드(agent3) 차례가 일정 시간(기본 3분) 응답이 없으면 자동 통과해 다음 비서로 넘긴다. 새로 생성된 next_item id 목록을 반환한다."""
+    """자동 회의에서 버드(agent3) 차례가 일정 시간(기본 5분) 응답이 없으면 자동 통과해 다음 비서로 넘긴다. 새로 생성된 next_item id 목록을 반환한다."""
     now = datetime.now(timezone.utc)
     new_ids: List[str] = []
     for item in list(items):
