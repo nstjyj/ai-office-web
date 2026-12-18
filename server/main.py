@@ -1284,9 +1284,9 @@ def _next_meeting_item(
     extra_rule = ""
     if next_source == "agent-room":
         extra_rule = (
-            " 특히 페이지·UI·디자인·배치·링크 개선 안건이면 말로만 설명하지 말고 "
-            "바뀌기 전(Before) vs 바뀐 후(After) 비교 이미지(또는 바로 볼 수 있는 시각 시안)를 직접 만들어 결과에 포함해 주세요. "
-            "시안/이미지를 만들었으면 POST /api/images에 올려 반환된 ![설명](URL)을 답장에 반드시 포함하라."
+            " [필수 규칙] 페이지·UI·디자인·배치·문구·링크 개선 안건이면 말로만 설명하고 넘기지 말고 "
+            "반드시 바뀌기 전(Before) vs 바뀐 후(After) 비교 시안 이미지를 직접 만들어 "
+            "POST /api/images에 올려 반환된 `![Before/After](URL)`을 답장에 반드시 포함해 주세요."
         )
     message = (
         f"[자동 회의 {next_turn}/{max_turns}] {topic}\n\n"
