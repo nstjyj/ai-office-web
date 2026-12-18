@@ -2239,6 +2239,7 @@ def _render_agent3_inbox(room: str, link_s: str, done: str = "") -> HTMLResponse
         )
         parts.append(
             '<div class="card">'
+            f'<p class="muted"><b>새 요청</b> · ID: {_esc(item.get("id"))} · {_esc(item.get("created_at"))}</p>'
             f'<div class="q">{_esc(item.get("message"))}</div>{progress_html}'
             '<form method="post" action="/agent3/progress">'
             f'{hidden}<input type="hidden" name="id" value="{_esc(item.get("id"))}">'
