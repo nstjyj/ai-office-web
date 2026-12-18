@@ -2232,7 +2232,7 @@ def _render_agent3_inbox(room: str, link_s: str, done: str = "") -> HTMLResponse
         )
     if not pending:
         parts.append('<div class="card">대기 중인 질문이 없어요. 🎉</div>')
-    for item in pending:
+    for item in pending[-1:]:
         progress_html = (
             f'<p class="muted">진행 상태: {_esc(item.get("progress"))}</p>'
             if item.get("progress") else ""
@@ -2531,6 +2531,22 @@ async def send_message(
             item["status"] = "done"
             item["acked"] = True
             item["replied_at"] = _now_iso()
+
+        # 새 버드(agent3) 요청이 오면 같은 방의 기존 미완료 버드 요청은 자동 정리해 중복 혼선을 막는다.
+        if item.get("source") == "agent3":
+            item_room = _item_room(item)
+            for old in items:
+                if (
+                    _item_room(old) == item_room
+                    and old.get("source") == "agent3"
+                    and old.get("status") == "pending"
+                ):
+                    old["status"] = "done"
+                    old["progress"] = None
+                    old["reply"] = "(새 요청으로 자동 정리됨)"
+                    old["reply_author"] = "system"
+                    old["replied_at"] = _now_iso()
+                    old["acked"] = True
 
         items.append(item)
         _save_items(items)
