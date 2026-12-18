@@ -1241,6 +1241,7 @@ def _next_meeting_item(
         author="system",
         room=_item_room(completed),
         meeting_agents=agents,
+        mode=completed.get("mode"),
     )
 
 
@@ -1286,6 +1287,18 @@ DIRECT_MODES = {
     "정보·검색·최저가": (0.15, "[정보·검색·최저가 모드] 팩트체크/최저가 모드야. 확인 안 된 가격·날짜·링크는 절대 지어내지 말고, 모르면 '미확인'이라고 명시해. "),
     "아이디어": (0.9, "[아이디어 모드] 브레인스토밍/기획 모드야. 창의적이고 다양한 대안을 제시해. "),
 }
+
+
+def _infer_meeting_mode(text: str) -> str:
+    """자동 회의 안건 성격에 맞춰 모드를 자동 판별한다."""
+    t = text or ""
+    idea_kw = ("아이디어", "기획", "마케팅", "홍보", "이벤트", "리뷰", "개선", "전략", "네이밍", "메뉴", "디자인", "콘셉트", "브레인스토밍", "방안")
+    fact_kw = ("최저가", "가격", "견적", "단가", "비교", "카드", "실적", "피킹률", "세금", "공제", "규정", "정책", "스펙", "얼마", "위치", "법")
+    if any(k in t for k in idea_kw):
+        return "아이디어"
+    if any(k in t for k in fact_kw):
+        return "정보·검색·최저가"
+    return "일상대화"
 
 
 def _detect_mode(prompt: str, mode: Optional[str] = None) -> Optional[str]:
@@ -2452,6 +2465,7 @@ async def send_message(
 
         if body.source == "agent-room" and body.meeting_turns >= 2:
             meeting_id = uuid.uuid4().hex[:12]
+            meeting_mode = body.mode or _infer_meeting_mode(message)
             base_order = _auto_meeting_agents(message)
             if body.meeting_agents:
                 wanted = set(body.meeting_agents)
@@ -2474,7 +2488,7 @@ async def send_message(
                 turn_index=1,
                 max_turns=turns,
                 meeting_agents=agents,
-                mode=body.mode,
+                mode=meeting_mode,
                 author=author,
                 room=auth.get("room", MAIN_ROOM),
             )
