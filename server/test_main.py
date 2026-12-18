@@ -1147,3 +1147,56 @@ def test_pending_includes_shared_chat_context(client):
     assert item["prompt"].startswith("아까 그거 어떻게 됐어?")
     assert "[채팅방 최근 대화 참고" in item["prompt"]
     assert item["message"] == "아까 그거 어떻게 됐어?"
+
+
+def test_image_upload_json_and_get(client):
+    import base64 as _b64
+    png = b"\x89PNG\r\n\x1a\n" + b"fake-png-body"
+    denied = client.post(
+        "/api/images",
+        json={"content_type": "image/png", "data_base64": _b64.b64encode(png).decode()},
+    )
+    assert denied.status_code == 401
+
+    created = client.post(
+        "/api/images",
+        headers=API_HEADERS,
+        json={"content_type": "image/png", "data_base64": _b64.b64encode(png).decode()},
+    )
+    assert created.status_code == 200
+    data = created.json()
+    assert data["ok"] is True
+    assert data["url"].endswith(f"/api/images/{data['id']}.png")
+
+    fetched = client.get(f"/api/images/{data['id']}.png")
+    assert fetched.status_code == 200
+    assert fetched.headers["content-type"].startswith("image/png")
+    assert fetched.content == png
+    # 확장자 없이도, 다른 확장자로도 같은 이미지를 찾는다
+    assert client.get(f"/api/images/{data['id']}").content == png
+    assert client.get(f"/api/images/{data['id']}.jpg").content == png
+    assert client.get("/api/images/nope.png").status_code == 404
+
+
+def test_image_upload_multipart_and_rejects_bad_type(client):
+    png = b"\x89PNG\r\n\x1a\n" + b"multipart-body"
+    created = client.post(
+        "/api/images",
+        headers=API_HEADERS,
+        files={"file": ("시안.png", png, "image/png")},
+    )
+    assert created.status_code == 200
+    assert client.get(created.json()["url"].split("onrender.com", 1)[1]).content == png
+
+    bad = client.post(
+        "/api/images",
+        headers=API_HEADERS,
+        json={"content_type": "text/html", "data_base64": "PGI+aGk8L2I+"},
+    )
+    assert bad.status_code == 400
+    mismatch = client.post(
+        "/api/images",
+        headers=API_HEADERS,
+        json={"content_type": "image/png", "data_base64": "aGVsbG8="},
+    )
+    assert mismatch.status_code == 400

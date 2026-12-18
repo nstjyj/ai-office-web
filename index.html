@@ -832,6 +832,8 @@
       font-weight: 600;
       word-break: break-all;
     }
+    .msg-img-link { display:block; margin:6px 0; }
+    .msg-img { display:block; max-width:100%; height:auto; border-radius:10px; }
     .bubble.user .msg-link {
       color: #bae6fd;
     }
@@ -2441,6 +2443,13 @@
 
     function formatMessageHtml(str) {
       let html = escapeHtml(str);
+      // 0) ![설명](https://...) 마크다운 이미지는 실제 이미지로 띄우고, 탭하면 크게 본다.
+      //    https 주소만 허용하고, 뒤의 링크 치환이 img 태그를 건드리지 않게 잠시 빼 둔다.
+      const msgImages = [];
+      html = html.replace(/!\[([^\]]*)\]\((https:\/\/[^\s<>"')]+)\)/g, (_, alt, url) => {
+        msgImages.push(`<a class="msg-img-link" href="${url}" target="_blank" rel="noopener noreferrer"><img class="msg-img" src="${url}" alt="${alt}" loading="lazy"></a>`);
+        return `\u0000MSGIMG${msgImages.length - 1}\u0000`;
+      });
       // 1) [라벨](https://...) 마크다운 링크 먼저 치환
       html = html.replace(/\[([^\]]+)\]\((https?:\/\/[^\s<>"')]+)\)/g, (_, label, url) => {
         return `<a class="msg-link" href="${url}" target="_blank" rel="noopener noreferrer">${label}</a>`;
@@ -2451,6 +2460,7 @@
         const trail = url.slice(cleanUrl.length);
         return `${prefix}<a class="msg-link" href="${cleanUrl}" target="_blank" rel="noopener noreferrer">${cleanUrl}</a>${trail}`;
       });
+      html = html.replace(/\u0000MSGIMG(\d+)\u0000/g, (_, i) => msgImages[Number(i)] || "");
       return html;
     }
 

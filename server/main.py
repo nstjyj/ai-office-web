@@ -77,6 +77,13 @@ except Exception:  # pragma: no cover
 
 SESSION_TTL_SECONDS = 86400
 MAX_FILE_SIZE = 10 * 1024 * 1024
+MAX_IMAGE_SIZE = 5 * 1024 * 1024
+ALLOWED_IMAGE_TYPES = {
+    "image/png": ".png",
+    "image/jpeg": ".jpg",
+    "image/webp": ".webp",
+    "image/gif": ".gif",
+}
 UPLOAD_CHUNK_SIZE = 1024 * 1024
 ALLOWED_EXTENSIONS = {
     ".jpg",
@@ -201,6 +208,11 @@ def _db_conn():
                 "CREATE TABLE IF NOT EXISTS relay_files ("
                 "file_id TEXT PRIMARY KEY, data BYTEA NOT NULL)"
             )
+            cur.execute(
+                "CREATE TABLE IF NOT EXISTS uploaded_images ("
+                "id TEXT PRIMARY KEY, content_type TEXT NOT NULL, "
+                "data_base64 TEXT NOT NULL, created_at TEXT NOT NULL)"
+            )
         _db_ready = True
     return conn
 
@@ -242,6 +254,53 @@ def _db_load_file(file_id: str) -> Optional[bytes]:
         cur.execute("SELECT data FROM relay_files WHERE file_id = %s", (file_id,))
         row = cur.fetchone()
     return bytes(row[0]) if row else None
+
+
+def _uploaded_images_path() -> Path:
+    return _data_dir() / "uploaded_images.json"
+
+
+def _save_uploaded_image(image_id: str, content_type: str, data: bytes) -> None:
+    encoded = base64.b64encode(data).decode("ascii")
+    created_at = _now_iso()
+    if _db_enabled():
+        with _db_conn() as conn, conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO uploaded_images (id, content_type, data_base64, created_at) "
+                "VALUES (%s, %s, %s, %s) "
+                "ON CONFLICT (id) DO UPDATE SET content_type = EXCLUDED.content_type, "
+                "data_base64 = EXCLUDED.data_base64, created_at = EXCLUDED.created_at",
+                (image_id, content_type, encoded, created_at),
+            )
+        return
+    with _storage_lock:
+        images = _read_json(_uploaded_images_path(), {})
+        if not isinstance(images, dict):
+            images = {}
+        images[image_id] = {
+            "content_type": content_type,
+            "data_base64": encoded,
+            "created_at": created_at,
+        }
+        _atomic_write_json(_uploaded_images_path(), images)
+
+
+def _load_uploaded_image(image_id: str) -> Optional[Dict[str, Any]]:
+    if _db_enabled():
+        with _db_conn() as conn, conn.cursor() as cur:
+            cur.execute(
+                "SELECT content_type, data_base64, created_at FROM uploaded_images WHERE id = %s",
+                (image_id,),
+            )
+            row = cur.fetchone()
+        if not row:
+            return None
+        return {"content_type": row[0], "data_base64": row[1], "created_at": row[2]}
+    images = _read_json(_uploaded_images_path(), {})
+    if not isinstance(images, dict):
+        return None
+    image = images.get(image_id)
+    return image if isinstance(image, dict) else None
 
 
 def _load_items() -> List[Dict[str, Any]]:
@@ -1226,7 +1285,8 @@ def _next_meeting_item(
     if next_source == "agent-room":
         extra_rule = (
             " 특히 페이지·UI·디자인·배치·링크 개선 안건이면 말로만 설명하지 말고 "
-            "바뀌기 전(Before) vs 바뀐 후(After) 비교 이미지(또는 바로 볼 수 있는 시각 시안)를 직접 만들어 결과에 포함해 주세요."
+            "바뀌기 전(Before) vs 바뀐 후(After) 비교 이미지(또는 바로 볼 수 있는 시각 시안)를 직접 만들어 결과에 포함해 주세요. "
+            "시안/이미지를 만들었으면 POST /api/images에 올려 반환된 ![설명](URL)을 답장에 반드시 포함하라."
         )
     message = (
         f"[자동 회의 {next_turn}/{max_turns}] {topic}\n\n"
@@ -2726,6 +2786,12 @@ async def reply_item(
         next_item = _next_meeting_item(items, item)
         if next_item is not None:
             items.append(next_item)
+        has_more_agent3 = any(
+            _item_room(x) == auth.get("room", MAIN_ROOM)
+            and x.get("source") == "agent3"
+            and x.get("status") == "pending"
+            for x in items
+        )
         _save_items(items)
 
     push_title = {
@@ -2760,7 +2826,7 @@ async def reply_item(
             "[버드 깨우기] AI 비서실",
             "버드 깨우기: 대기 중인 다음 요청이 있습니다.",
             "",
-            auth["room"],
+            auth.get("room", MAIN_ROOM),
         )
     return {"ok": True, "item": item, "next_item": next_item}
 
@@ -3101,6 +3167,120 @@ async def download_file(
         path,
         media_type=str(metadata.get("content_type") or "application/octet-stream"),
         filename=_sanitize_filename(str(metadata.get("filename") or path.name)),
+    )
+
+
+# ---------------------------------------------------------------------------
+# 이미지 첨부/공유 API: 비서가 만든 시안·이미지를 비서실 글에 바로 띄운다
+# ---------------------------------------------------------------------------
+
+
+def _image_magic_matches(content_type: str, data: bytes) -> bool:
+    if content_type == "image/png":
+        return data.startswith(b"\x89PNG\r\n\x1a\n")
+    if content_type == "image/jpeg":
+        return data.startswith(b"\xff\xd8\xff")
+    if content_type == "image/gif":
+        return data.startswith((b"GIF87a", b"GIF89a"))
+    if content_type == "image/webp":
+        return len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP"
+    return False
+
+
+@app.post("/api/images")
+async def upload_image(
+    request: Request,
+    x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
+) -> Dict[str, Any]:
+    if not _has_valid_api_key(x_api_key):
+        raise HTTPException(status_code=401, detail="API 키가 올바르지 않습니다.")
+
+    request_type = (request.headers.get("content-type") or "").split(";")[0].strip().lower()
+    content_type = ""
+    data = b""
+    if request_type == "multipart/form-data":
+        form = await request.form()
+        upload = form.get("file")
+        if upload is None:
+            for value in form.values():
+                if hasattr(value, "read") and hasattr(value, "content_type"):
+                    upload = value
+                    break
+        if upload is None or not hasattr(upload, "read"):
+            raise HTTPException(status_code=400, detail="이미지 파일이 없습니다.")
+        content_type = (getattr(upload, "content_type", "") or "").split(";")[0].strip().lower()
+        chunks = []
+        size = 0
+        while True:
+            chunk = await upload.read(UPLOAD_CHUNK_SIZE)
+            if not chunk:
+                break
+            size += len(chunk)
+            if size > MAX_IMAGE_SIZE:
+                raise HTTPException(status_code=413, detail="이미지는 5MB까지 업로드할 수 있습니다.")
+            chunks.append(chunk)
+        data = b"".join(chunks)
+    elif request_type == "application/json":
+        try:
+            body = await request.json()
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail="JSON 형식이 올바르지 않습니다.") from exc
+        if not isinstance(body, dict):
+            raise HTTPException(status_code=400, detail="JSON 형식이 올바르지 않습니다.")
+        content_type = str(body.get("content_type") or "").split(";")[0].strip().lower()
+        encoded = str(body.get("data_base64") or "").strip()
+        if encoded.startswith("data:") and "," in encoded:
+            encoded = encoded.split(",", 1)[1]
+        if len(encoded) > ((MAX_IMAGE_SIZE + 2) // 3) * 4 + 4:
+            raise HTTPException(status_code=413, detail="이미지는 5MB까지 업로드할 수 있습니다.")
+        try:
+            data = base64.b64decode(encoded, validate=True)
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail="data_base64 형식이 올바르지 않습니다.") from exc
+    else:
+        raise HTTPException(status_code=400, detail="multipart 또는 JSON으로 올려 주세요.")
+
+    if content_type not in ALLOWED_IMAGE_TYPES:
+        raise HTTPException(status_code=400, detail="허용되지 않는 이미지 형식입니다.")
+    if not data:
+        raise HTTPException(status_code=400, detail="이미지 파일이 비어 있습니다.")
+    if len(data) > MAX_IMAGE_SIZE:
+        raise HTTPException(status_code=413, detail="이미지는 5MB까지 업로드할 수 있습니다.")
+    if not _image_magic_matches(content_type, data):
+        raise HTTPException(status_code=400, detail="이미지 내용이 형식과 맞지 않습니다.")
+
+    image_id = uuid.uuid4().hex
+    try:
+        _save_uploaded_image(image_id, content_type, data)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail="이미지 저장에 실패했습니다.") from exc
+    extension = ALLOWED_IMAGE_TYPES[content_type]
+    return {
+        "ok": True,
+        "id": image_id,
+        "url": f"{AGENT3_PUBLIC_URL}/api/images/{image_id}{extension}",
+    }
+
+
+@app.get("/api/images/{image_id}")
+async def get_image(image_id: str):
+    clean_id = re.sub(r"\.(png|jpe?g|webp|gif)$", "", image_id, flags=re.IGNORECASE)
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", clean_id):
+        raise HTTPException(status_code=404, detail="이미지를 찾을 수 없습니다.")
+    image = _load_uploaded_image(clean_id)
+    if not image:
+        raise HTTPException(status_code=404, detail="이미지를 찾을 수 없습니다.")
+    content_type = str(image.get("content_type") or "").lower()
+    if content_type not in ALLOWED_IMAGE_TYPES:
+        raise HTTPException(status_code=404, detail="이미지를 찾을 수 없습니다.")
+    try:
+        data = base64.b64decode(str(image.get("data_base64") or ""), validate=True)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail="이미지를 읽지 못했습니다.") from exc
+    return Response(
+        content=data,
+        media_type=content_type,
+        headers={"Cache-Control": "public, max-age=31536000, immutable"},
     )
 
 
