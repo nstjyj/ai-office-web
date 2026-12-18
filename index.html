@@ -2169,6 +2169,18 @@
       }
     }
 
+    async function cancelPendingItem(id, meetingId) {
+      try {
+        await apiFetch("/api/muse-chat/cancel", {
+          method: "POST",
+          body: JSON.stringify(meetingId ? { meeting_id: meetingId } : { id })
+        });
+        pollFeed();
+      } catch (e) {
+        alert(e.message);
+      }
+    }
+
     function scrollFeedTo(where) {
       const area = document.getElementById("feedArea");
       area.scrollTo({ top: where === "top" ? 0 : area.scrollHeight, behavior: "smooth" });
@@ -2305,7 +2317,10 @@
                 <span class="sender-name">${nameText}</span><span class="msg-time">${formatMsgTime(item.created_at)}</span>
                 ${turnBadge}
               </div>
-              <div class="bubble ${cls}">⏳ ${escapeHtml(item.progress || "생각 중")}…</div>
+              <div class="bubble ${cls}" style="display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap">
+                <span>⏳ ${escapeHtml(item.progress || "생각 중")}…</span>
+                <button class="mini-btn" style="padding:3px 8px;font-size:11px;color:#DC2626;border-color:#FCA5A5;background:#FEF2F2" onclick="cancelPendingItem('${escapeHtml(item.id)}', '${escapeHtml(item.meeting_id || "")}')">⏹ 중지</button>
+              </div>
             `;
             area.appendChild(aiRow);
           }

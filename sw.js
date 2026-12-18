@@ -1,4 +1,4 @@
-/* AI 비서실 웹 푸시 서비스워커 — v2026-12-18-bird-first-relay */
+/* AI 비서실 웹 푸시 서비스워커 — v2026-12-18-cancel-button */
 self.addEventListener("install", (event) => {
   self.skipWaiting();
 });
