@@ -2379,6 +2379,7 @@ async def agent3_form_reply(
     text = reply.strip()
     if not text:
         return _agent3_error_page("답변을 적어주세요.", 400, auth["link_s"])
+    next_item: Optional[Dict[str, Any]] = None
     try:
         with _storage_lock:
             items, item = _agent3_form_item(auth["room"], id)
@@ -2387,6 +2388,9 @@ async def agent3_form_reply(
             item["reply"] = text[:8000]
             item["reply_author"] = "agent3"
             item["replied_at"] = _now_iso()
+            next_item = _next_meeting_item(items, item)
+            if next_item is not None:
+                items.append(next_item)
             _save_items(items)
     except HTTPException as exc:
         return _agent3_error_page(str(exc.detail), exc.status_code, auth["link_s"])
@@ -2398,6 +2402,16 @@ async def agent3_form_reply(
         "",
         auth["room"],
     )
+    if next_item is not None:
+        if next_item.get("source") == "agent3":
+            background_tasks.add_task(
+                _send_push_notifications,
+                "[버드 깨우기] AI 비서실",
+                "버드 깨우기: 버드 차례가 시작됩니다.",
+                "",
+                auth["room"],
+            )
+        _maybe_start_direct(str(next_item.get("id") or ""))
     response = RedirectResponse(_agent3_inbox_url(auth["link_s"], "reply"), status_code=303)
     if auth["link_s"]:
         _set_agent3_cookie(response, auth["link_s"])
