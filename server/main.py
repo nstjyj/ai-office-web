@@ -3060,3 +3060,23 @@ async def download_file(
         media_type=str(metadata.get("content_type") or "application/octet-stream"),
         filename=_sanitize_filename(str(metadata.get("filename") or path.name)),
     )
+
+
+@app.on_event("startup")
+def _resume_pending_direct_on_startup() -> None:
+    """서버 재시작·재배포 시 중단된 직접 응답(제미나이·그록·오픈라우터) 대기 항목을 자동 재개한다."""
+    try:
+        with _storage_lock:
+            items = _load_items()
+            resumed = []
+            for item in items:
+                if item.get("status") == "pending" and item.get("source") in DIRECT_WORKER_ENV:
+                    item["direct_processing"] = False
+                    resumed.append(str(item.get("id") or ""))
+            if resumed:
+                _save_items(items)
+        for iid in resumed:
+            if iid:
+                _maybe_start_direct(iid)
+    except Exception:
+        pass
