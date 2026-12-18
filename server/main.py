@@ -2518,13 +2518,22 @@ async def send_message(
     # 1대1 지시(agent3)는 즉시 실행 푸시, 버드 포함 대화(토론) 시작 시엔 미리 깨우기 푸시를 보낸다.
     meeting_agents = item.get("meeting_agents") or []
     if body.source == "agent3":
-        background_tasks.add_task(
-            _send_push_notifications,
-            "[버드 실행] AI 비서실",
-            "버드 즉시 실행: 1대1 지시가 도착했습니다.",
-            "",
-            auth.get("room", MAIN_ROOM),
-        )
+        def _send_wake_then_run_agent3(room_name: str) -> None:
+            _send_push_notifications(
+                "[버드 깨우기] AI 비서실",
+                "버드 깨우기: 1대1 지시가 도착했습니다.",
+                "",
+                room_name,
+            )
+            time.sleep(15)
+            _send_push_notifications(
+                "[버드 실행] AI 비서실",
+                "버드 실행: 1대1 지시를 실행해 주세요.",
+                "",
+                room_name,
+            )
+
+        background_tasks.add_task(_send_wake_then_run_agent3, auth.get("room", MAIN_ROOM))
     elif body.source == "agent-room" and body.meeting_turns >= 2 and "agent3" in meeting_agents:
         background_tasks.add_task(
             _send_push_notifications,
