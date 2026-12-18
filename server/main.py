@@ -2460,9 +2460,15 @@ async def send_message(
             else:
                 agents = base_order
             turns = max(body.meeting_turns, len(agents))
+            first_msg = f"[자동 회의 1/{turns}] {message}"
+            if agents[0] == "agent3":
+                first_msg += (
+                    "\n\n(첫 초안 역할: 인터넷에서 실제 자영업자·소비자 성공 사례, 긍정 후기, "
+                    "'이렇게 하니 반응 좋더라' 같은 실전 경험담과 최신 팩트를 우선 검색해 재료로 깔아주세요.)"
+                )
             item = _make_item(
                 existing_ids=existing_ids,
-                message=f"[자동 회의 1/{turns}] {message}",
+                message=first_msg[:4000],
                 source=agents[0],
                 meeting_id=meeting_id,
                 turn_index=1,
