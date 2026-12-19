@@ -533,6 +533,43 @@ def _save_openrouter_keys(keys):
         _atomic_write_json(_data_dir() / "openrouter_keys.json", keys)
 
 
+DEFAULT_NOTICES = [
+    {"id": "n-name-user", "text": "사용자를 지칭할 때 '윤제형' 대신 '두력이형'으로 부른다.", "created_at": "2026-12-19T06:50:00Z"},
+    {"id": "n-name-einstein", "text": "메타 뮤즈 비서의 이름은 '장슈타인'으로 통일한다.", "created_at": "2026-12-19T06:50:00Z"},
+]
+
+
+def _load_notices(room: str = MAIN_ROOM) -> List[Dict[str, Any]]:
+    key = "notices" if room == MAIN_ROOM else f"notices:{room}"
+    if _db_enabled():
+        data = _kv_get(key)
+    else:
+        data = _read_json(_data_dir() / f"{key.replace(':', '_')}.json", None)
+    if isinstance(data, list):
+        return data
+    if room == MAIN_ROOM:
+        return list(DEFAULT_NOTICES)
+    return []
+
+
+def _save_notices(notices: List[Dict[str, Any]], room: str = MAIN_ROOM) -> None:
+    key = "notices" if room == MAIN_ROOM else f"notices:{room}"
+    if _db_enabled():
+        _kv_set(key, notices)
+    else:
+        _atomic_write_json(_data_dir() / f"{key.replace(':', '_')}.json", notices)
+
+
+def _notices_prompt_block(room: str = MAIN_ROOM) -> str:
+    notices = _load_notices(room)
+    if not notices:
+        return ""
+    lines = [f"- {str(n.get('text') or '').strip()}" for n in notices if str(n.get("text") or "").strip()]
+    if not lines:
+        return ""
+    return "\n[비서실 공통 공지·규칙 — 전 비서 필수 숙지]\n" + "\n".join(lines) + "\n"
+
+
 def _openrouter_room_for_key(x_api_key):
     if not x_api_key:
         return None
@@ -1305,8 +1342,10 @@ def _next_meeting_item(
             "반드시 바뀌기 전(Before) vs 바뀐 후(After) 비교 시안 이미지를 직접 만들어 "
             "POST /api/images에 올려 반환된 `![Before/After](URL)`을 답장에 반드시 포함해 주세요."
         )
+    notice_block = _notices_prompt_block(_item_room(completed))
     message = (
         f"[자동 회의 {next_turn}/{max_turns}] {topic}\n\n"
+        f"{notice_block}"
         f"[지금까지 앞선 비서들의 회의 발언]\n{history}\n\n"
         "반드시 앞선 비서(이름 명시)의 의견 중 ① 채택·동의할 점 ② 근거·현실성이 부족해 수정/반박할 점을 "
         "먼저 1~2줄 짚은 뒤, 네 추가 제안을 이어가라. "
@@ -1456,7 +1495,7 @@ def _fetch_url_text(prompt: str) -> str:
     except Exception:
         return ""
 
-def _direct_prompt(source: str, prompt: str, mode: Optional[str] = None, context: str = "", url_text: str = "") -> str:
+def _direct_prompt(source: str, prompt: str, mode: Optional[str] = None, context: str = "", url_text: str = "", room: str = MAIN_ROOM) -> str:
     name = AGENT_NAMES.get(source, source)
     mode_text = DIRECT_MODES[mode][1] if mode in DIRECT_MODES else ""
     extra = f"[현재 시각] {_kst_now_text()}\n"
@@ -1466,10 +1505,10 @@ def _direct_prompt(source: str, prompt: str, mode: Optional[str] = None, context
     if url_text:
         extra += "[질문 속 링크 본문]\n" + url_text + "\n"
     return (
-        f"너는 윤제형의 AI 비서실 비서 '{name}'야. 한국어로 간결하게 답해. "
-        "윤제형이라 불러. 가격·제품 비교는 근거를 순위별로 나열해. 확인 못 한 건 못 했다고 해. "
+        f"너는 두력이형의 AI 비서실 비서 '{name}'야. 한국어로 간결하게 답해. "
+        "두력이형이라 불러. 가격·제품 비교는 근거를 순위별로 나열해. 확인 못 한 건 못 했다고 해. "
         "시킨 답만 하고 끝내지 말고, 더 편한 자동화·구조·실속 있는 대안이나 놓친 포인트가 보이면 먼저 1가지 이상 능동적으로 제안해. "
-        + mode_text + DIRECT_SECURITY_RULES + "\n" + extra + "\n질문: " + prompt
+        + mode_text + DIRECT_SECURITY_RULES + _notices_prompt_block(room) + "\n" + extra + "\n질문: " + prompt
     )
 
 
@@ -1489,7 +1528,7 @@ def _ask_direct(source: str, prompt: str, mode: Optional[str] = None, room: str 
         raise RuntimeError(f"{DIRECT_WORKER_ENV[source]} 없음")
     mode = _detect_mode(prompt, mode)
     temperature = DIRECT_MODES[mode][0] if mode in DIRECT_MODES else 0.7
-    text = _direct_prompt(source, prompt, mode, _recent_context(room, item_id), _fetch_url_text(prompt))
+    text = _direct_prompt(source, prompt, mode, _recent_context(room, item_id), _fetch_url_text(prompt), room=room)
     last: Optional[Exception] = None
     for idx, model in enumerate(DIRECT_WORKER_MODELS[source]):
         # 오픈라우터는 짧은 타임아웃으로 끊으면 차감 후 폴백까지 겹쳐 헛차감되므로 40초까지 기다린다.
@@ -3293,6 +3332,69 @@ async def get_image(image_id: str):
         media_type=content_type,
         headers={"Cache-Control": "public, max-age=31536000, immutable"},
     )
+
+
+class NoticeCreateRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=500)
+
+
+class NoticeDeleteRequest(BaseModel):
+    id: str = Field(min_length=1, max_length=80)
+
+
+@app.get("/api/notices")
+def get_notices(
+    authorization: Optional[str] = Header(default=None),
+    x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
+    agent3_cookie: Optional[str] = Cookie(default=None, alias=AGENT3_COOKIE_NAME),
+) -> Dict[str, Any]:
+    auth = require_auth(authorization, x_api_key, agent3_cookie)
+    room = auth["room"]
+    return {"ok": True, "notices": _load_notices(room)}
+
+
+@app.post("/api/notices")
+def create_notice(
+    req: NoticeCreateRequest,
+    authorization: Optional[str] = Header(default=None),
+    x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
+) -> Dict[str, Any]:
+    auth = require_auth(authorization, x_api_key)
+    if auth["type"] == "api_key" and auth.get("agent") not in ("pickle", "muse"):
+        raise HTTPException(status_code=403, detail="공지 등록 권한이 없습니다.")
+    room = auth["room"]
+    text = req.text.strip()
+    if not text:
+        raise HTTPException(status_code=400, detail="공지 내용을 입력해 주세요.")
+    with _storage_lock:
+        notices = _load_notices(room)
+        notice = {
+            "id": "n-" + uuid.uuid4().hex[:8],
+            "text": text,
+            "created_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+        }
+        notices.append(notice)
+        _save_notices(notices, room)
+    return {"ok": True, "notice": notice, "notices": notices}
+
+
+@app.post("/api/notices/delete")
+def delete_notice(
+    req: NoticeDeleteRequest,
+    authorization: Optional[str] = Header(default=None),
+    x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
+) -> Dict[str, Any]:
+    auth = require_auth(authorization, x_api_key)
+    if auth["type"] == "api_key" and auth.get("agent") not in ("pickle", "muse"):
+        raise HTTPException(status_code=403, detail="공지 삭제 권한이 없습니다.")
+    room = auth["room"]
+    with _storage_lock:
+        notices = _load_notices(room)
+        updated = [n for n in notices if str(n.get("id")) != req.id]
+        if len(updated) == len(notices):
+            raise HTTPException(status_code=404, detail="공지를 찾을 수 없습니다.")
+        _save_notices(updated, room)
+    return {"ok": True, "notices": updated}
 
 
 @app.on_event("startup")
