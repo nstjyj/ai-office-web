@@ -1200,3 +1200,33 @@ def test_image_upload_multipart_and_rejects_bad_type(client):
         json={"content_type": "image/png", "data_base64": "aGVsbG8="},
     )
     assert mismatch.status_code == 400
+
+
+def test_next_meeting_item_accumulates_all_prior_speeches():
+    items = [
+        {"id": "a", "meeting_id": "m1", "turn_index": 1, "max_turns": 4, "source": "gemini",
+         "message": "[자동 회의 1/4] 주제", "reply": "제미나이 의견", "reply_author": "gemini", "status": "done"},
+        {"id": "b", "meeting_id": "m1", "turn_index": 2, "max_turns": 4, "source": "openrouter",
+         "message": "[자동 회의 2/4] 주제", "reply": "(오픈라우터 자동 통과)", "reply_author": "system", "status": "done"},
+    ]
+    completed = {"id": "c", "meeting_id": "m1", "turn_index": 3, "max_turns": 4, "source": "groq",
+                 "message": "[자동 회의 3/4] 주제", "reply": "그록 의견", "reply_author": "groq",
+                 "meeting_agents": ["gemini", "openrouter", "groq", "pickle"]}
+    nxt = main._next_meeting_item(items, completed)
+    assert "제미나이 의견" in nxt["message"] and "그록 의견" in nxt["message"]
+    assert "자동 통과" not in nxt["message"]
+    assert "채택·동의할 점" in nxt["message"]
+
+
+def test_openrouter_429_stops_fallback(monkeypatch):
+    import urllib.error
+    calls = []
+    def fake_post(url, body, headers, timeout):
+        calls.append((body["model"], timeout))
+        raise urllib.error.HTTPError(url, 429, "rate", {}, None)
+    monkeypatch.setattr(main, "_direct_post_json", fake_post)
+    monkeypatch.setattr(main, "_env", lambda name, default="": "key" if name == "OPENROUTER_API_KEY" else default)
+    with pytest.raises(Exception):
+        main._ask_direct("openrouter", "질문")
+    assert len(calls) == 1 and calls[0][1] == 40
+    assert main.DIRECT_WORKER_MODELS["openrouter"][0] == "openrouter/free"

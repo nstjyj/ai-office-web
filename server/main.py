@@ -1280,7 +1280,24 @@ def _next_meeting_item(
     agents = completed.get("meeting_agents") or ["pickle", "agent-room"]
     next_source = agents[(next_turn - 1) % len(agents)]
     topic = _meeting_topic(str(completed.get("message") or ""))
-    previous_reply = str(completed.get("reply") or "").strip()
+    # 앞선 비서 발언 전체 누적: 자동 통과를 제외한 1턴~직전 턴 발언을 이름과 함께 모두 전달한다.
+    _names = {**AGENT_NAMES, "agent-room": "장아인", "web": "장아인"}
+    speeches = []
+    seen_turns = set()
+    pool = list(items) + [completed]
+    for prev in sorted(pool, key=lambda v: int(v.get("turn_index") or 0)):
+        if str(prev.get("meeting_id") or "") != str(meeting_id):
+            continue
+        t = int(prev.get("turn_index") or 0)
+        if t < 1 or t >= next_turn or t in seen_turns:
+            continue
+        reply = str(prev.get("reply") or "").strip()
+        if not reply or prev.get("reply_author") == "system" or "자동 통과" in reply:
+            continue
+        seen_turns.add(t)
+        who = _names.get(str(prev.get("reply_author") or prev.get("source") or ""), str(prev.get("source") or "비서"))
+        speeches.append(f"[{t}턴 {who}] {reply[:800]}")
+    history = "\n\n".join(speeches) if speeches else "(앞선 비서 발언 없음)"
     extra_rule = ""
     if next_source == "agent-room":
         extra_rule = (
@@ -1290,27 +1307,16 @@ def _next_meeting_item(
         )
     message = (
         f"[자동 회의 {next_turn}/{max_turns}] {topic}\n\n"
-        f"직전 답변:\n{previous_reply}\n\n"
-        "위 의견을 이어받아 보완하거나 반박하며 논의를 진행해 주세요. "
+        f"[지금까지 앞선 비서들의 회의 발언]\n{history}\n\n"
+        "반드시 앞선 비서(이름 명시)의 의견 중 ① 채택·동의할 점 ② 근거·현실성이 부족해 수정/반박할 점을 "
+        "먼저 1~2줄 짚은 뒤, 네 추가 제안을 이어가라. "
         "단순 동의나 요약만 하지 말고, 더 나은 구조·자동화·실속 있는 대안이 있으면 적극적으로 먼저 제안해 주세요. "
         "다만 앞선 의견이 사실과 다르거나 비현실적이면 그대로 따르지 말고 근거와 자신의 판단으로 바로잡아 전개해 주세요."
         f"{extra_rule} "
         "새 안건을 만들지 말고 원래 주제에 집중해 주세요."
     )
-    # 메시지 길이 제한을 넘는 인용은 뒤쪽을 줄여 핵심 흐름을 유지한다.
-    if len(message) > 4000:
-        overflow = len(message) - 4000
-        keep = max(0, len(previous_reply) - overflow - 20)
-        shortened_reply = previous_reply[:keep] + "\n...(이하 생략)"
-        message = (
-            f"[자동 회의 {next_turn}/{max_turns}] {topic}\n\n"
-            f"직전 답변:\n{shortened_reply}\n\n"
-            "위 의견을 이어받아 보완하거나 반박하며 논의를 진행해 주세요. "
-            "단순 동의나 요약만 하지 말고, 더 나은 구조·자동화·실속 있는 대안이 있으면 적극적으로 먼저 제안해 주세요. "
-            "다만 앞선 의견이 사실과 다르거나 비현실적이면 그대로 따르지 말고 근거와 자신의 판단으로 바로잡아 전개해 주세요."
-            f"{extra_rule} "
-            "새 안건을 만들지 말고 원래 주제에 집중해 주세요."
-        )
+    if len(message) > 7000:
+        message = message[:7000] + "\n...(이하 생략)"
 
     existing_ids = {str(item.get("id")) for item in items}
     return _make_item(
@@ -1342,11 +1348,12 @@ DIRECT_WORKER_ENV = {
 DIRECT_WORKER_MODELS = {
     "gemini": ["gemini-flash-latest", "gemini-flash-lite-latest"],
     "groq": ["openai/gpt-oss-120b", "qwen/qwen3.8-27b", "openai/gpt-oss-20b"],
+    # 성공률 우선: 자동 라우터(빈 모델 선택) → Gemma(한국어 무난) → GLM(추론형) → Nemotron(대형·느림, 최후)
     "openrouter": [
+        "openrouter/free",
         "google/gemma-4-31b-it:free",
         "z-ai/glm-5.3:free",
         "nvidia/nemotron-3-ultra-550b-a55b:free",
-        "openrouter/free",
     ],
 }
 DIRECT_SECURITY_RULES = (
@@ -1485,7 +1492,8 @@ def _ask_direct(source: str, prompt: str, mode: Optional[str] = None, room: str 
     text = _direct_prompt(source, prompt, mode, _recent_context(room, item_id), _fetch_url_text(prompt))
     last: Optional[Exception] = None
     for idx, model in enumerate(DIRECT_WORKER_MODELS[source]):
-        model_timeout = 20 if idx == 0 and len(DIRECT_WORKER_MODELS[source]) > 1 else 25
+        # 오픈라우터는 짧은 타임아웃으로 끊으면 차감 후 폴백까지 겹쳐 헛차감되므로 40초까지 기다린다.
+        model_timeout = 40 if source == "openrouter" else (20 if idx == 0 and len(DIRECT_WORKER_MODELS[source]) > 1 else 25)
         try:
             if source == "gemini":
                 data = _direct_post_json(
@@ -1519,6 +1527,9 @@ def _ask_direct(source: str, prompt: str, mode: Optional[str] = None, room: str 
             raise RuntimeError("빈 답변")
         except Exception as e:  # 다음 모델로 폴백
             last = e
+            # 오픈라우터 429(한도 초과)는 폴백 모델도 같은 한도라 헛차감만 늘므로 즉시 중단한다.
+            if source == "openrouter" and getattr(e, "code", None) == 429:
+                break
     raise last or RuntimeError("직접 호출 실패")
 
 
