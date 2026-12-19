@@ -865,6 +865,61 @@
     .room-target-row { margin:6px 0 2px; }
     .room-target-row .target-pill { padding:6px 4px; font-size:12px; }
       .filter-row::-webkit-scrollbar { display: none; }
+
+    /* PC 넓은 화면 가독성 (모바일 세로 UI는 그대로) */
+    @media (min-width: 900px) {
+      #appShell { max-width: 1140px; box-shadow: 0 0 32px rgba(15, 23, 42, 0.08); }
+      header { padding: 14px 24px; }
+      .brand { font-size: 18px; }
+      #dashBar { padding: 14px 24px 16px; }
+      #dashHeadline { font-size: 24px; margin: 6px 0 12px; }
+      .dash-agents { gap: 22px; }
+      .dash-agent { font-size: 12px; }
+      .dash-agent .count-circle { width: 44px; height: 44px; font-size: 18px; }
+      .remain-count { font-size: 11px; }
+      #dashFlow, #dashStatus { font-size: 12.5px; line-height: 1.75; }
+      .filter-row { padding: 10px 24px 0; gap: 8px; }
+      .filter-pill { padding: 6px 14px; font-size: 13px; }
+      .tabs { padding: 0 24px; }
+      .tab-btn { padding: 14px 12px; font-size: 15px; }
+      .directive-wrap { padding: 24px 32px; gap: 18px; }
+      .target-row { gap: 8px; }
+      .target-pill { padding: 12px; font-size: 14px; }
+      .directive-list { gap: 14px; }
+      .directive-card { padding: 16px 18px; border-radius: 16px; }
+      .directive-meta { font-size: 12px; margin-bottom: 8px; }
+      .directive-q { font-size: 15.5px; line-height: 1.55; margin-bottom: 10px; }
+      .directive-a { font-size: 14.5px; line-height: 1.65; padding: 14px 16px; }
+      .room-toolbar { padding: 10px 24px; font-size: 13px; }
+      .feed-area { padding: 24px 32px; gap: 18px; }
+      .msg-row { max-width: 78%; }
+      .ai-header { gap: 8px; margin-bottom: 6px; }
+      .avatar { width: 28px; height: 28px; font-size: 13px; }
+      .sender-name { font-size: 13.5px; }
+      .msg-time { font-size: 12px; }
+      .date-divider { font-size: 12px; margin: 20px 0 10px; }
+      .meeting-badge { font-size: 11px; padding: 3px 8px; margin-bottom: 6px; }
+      .relay-badge { font-size: 12px; padding: 6px 14px; }
+      .bubble { padding: 14px 18px; border-radius: 18px; font-size: 15.5px; line-height: 1.65; }
+      .bubble p { margin: 0 0 10px; }
+      .bubble p:last-child { margin-bottom: 0; }
+      .bubble ul, .bubble ol { margin: 8px 0 8px 20px; }
+      .bubble li { margin: 4px 0; }
+      .bubble table { display: block; overflow-x: auto; border-collapse: collapse; margin: 10px 0; font-size: 14px; }
+      .bubble th, .bubble td { border: 1px solid var(--border); padding: 8px 12px; text-align: left; white-space: nowrap; }
+      .msg-img { max-width: 720px; }
+      .share-btn { padding: 4px 12px; font-size: 12px; }
+      .composer-wrap { padding: 14px 24px calc(14px + env(safe-area-inset-bottom)); }
+      .mode-btn { padding: 6px 12px; font-size: 13px; }
+      .turn-pill { padding: 5px 12px; font-size: 12px; }
+      .mode-guide { font-size: 12px; margin-bottom: 8px; }
+      .room-target-row .target-pill { padding: 8px 6px; font-size: 13px; }
+      .input-row input, .directive-input-row input { padding: 12px 14px; font-size: 15px; }
+      .send-btn { padding: 12px 20px; font-size: 14px; }
+      .attach-btn { padding: 12px 14px; }
+      .share-modal { max-width: 720px; padding: 20px; }
+      .share-modal textarea { font-size: 14px; line-height: 1.6; }
+    }
   </style>
 </head>
 <body>
