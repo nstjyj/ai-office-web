@@ -1387,12 +1387,12 @@ DIRECT_WORKER_ENV = {
 DIRECT_WORKER_MODELS = {
     "gemini": ["gemini-flash-latest", "gemini-flash-lite-latest"],
     "groq": ["openai/gpt-oss-120b", "qwen/qwen3.8-27b", "openai/gpt-oss-20b"],
-    # 한국어 품질 우선: Gemma(한국어 안정) → GLM(추론형) → Nemotron(대형) → openrouter/free(최후 랜덤 폴백)
+    # 한국어·보안 우선(중국 모델 제외, 미국계 4종만 사용): Google Gemma 2종 → NVIDIA Nemotron 2종
     "openrouter": [
         "google/gemma-4-31b-it:free",
-        "z-ai/glm-5.3:free",
+        "google/gemma-4-26b-a4b-it:free",
+        "nvidia/nemotron-3.5-lightning:free",
         "nvidia/nemotron-3-ultra-550b-a55b:free",
-        "openrouter/free",
     ],
 }
 DIRECT_SECURITY_RULES = (
@@ -1529,10 +1529,30 @@ def _ask_direct(source: str, prompt: str, mode: Optional[str] = None, room: str 
     mode = _detect_mode(prompt, mode)
     temperature = DIRECT_MODES[mode][0] if mode in DIRECT_MODES else 0.7
     text = _direct_prompt(source, prompt, mode, _recent_context(room, item_id), _fetch_url_text(prompt), room=room)
+    if source == "openrouter":
+        # OpenRouter는 models 배열 1회 요청으로 서버 측 자동 폴백을 태워 헛차감을 막는다.
+        models_list = DIRECT_WORKER_MODELS["openrouter"]
+        data = _direct_post_json(
+            "https://openrouter.ai/api/v1/chat/completions",
+            {
+                "models": models_list,
+                "temperature": temperature,
+                "messages": [{"role": "user", "content": text}],
+            },
+            {
+                "Authorization": "Bearer " + key,
+                "HTTP-Referer": "https://nstjyj.github.io/ai-office-web/",
+                "X-Title": "AI Office Relay",
+            },
+            timeout=45,
+        )
+        answer = str(data["choices"][0]["message"]["content"]).strip()
+        if answer:
+            return answer
+        raise RuntimeError("빈 답변")
     last: Optional[Exception] = None
     for idx, model in enumerate(DIRECT_WORKER_MODELS[source]):
-        # 오픈라우터는 짧은 타임아웃으로 끊으면 차감 후 폴백까지 겹쳐 헛차감되므로 40초까지 기다린다.
-        model_timeout = 40 if source == "openrouter" else (20 if idx == 0 and len(DIRECT_WORKER_MODELS[source]) > 1 else 25)
+        model_timeout = 20 if idx == 0 and len(DIRECT_WORKER_MODELS[source]) > 1 else 25
         try:
             if source == "gemini":
                 data = _direct_post_json(
