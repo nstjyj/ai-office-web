@@ -932,15 +932,10 @@
       .tab-btn { min-height: 50px; padding: 12px 4px; font-size: 14px; }
       .room-toolbar { padding: 8px 12px; font-size: 13px; }
       .mini-btn { min-height: 38px; padding: 7px 12px; }
-      /* 결론 카드: 화면 덜 차지하게 컴팩트, 토글은 크게 */
-      #conclusionCard { margin: 8px 10px 0; padding: 8px 10px 9px; border-radius: 12px; }
-      .conclusion-top { gap: 6px; }
-      .conclusion-title { font-size: 12.5px; white-space: nowrap; }
-      .conclusion-next { font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .conclusion-toggle { min-height: 40px; padding: 8px 14px; font-size: 12.5px; flex-shrink: 0; }
-      .conclusion-body { margin-top: 4px; font-size: 13.5px; line-height: 1.5; }
-      .feed-area { padding: 14px 12px; gap: 16px; }
-      .msg-row { max-width: 92%; }
+      /* 결론 카드: 모바일에서는 숨김 (PC만 유지), 채팅 영역 확보 */
+      #conclusionCard { display: none !important; }
+      .feed-area { padding: 10px 8px; gap: 14px; }
+      .msg-row { max-width: 97%; }
       .ai-header { gap: 6px; margin-bottom: 5px; flex-wrap: wrap; }
       .avatar { width: 27px; height: 27px; font-size: 13px; }
       .sender-name { font-size: 13px; }
@@ -957,14 +952,21 @@
       .directive-q { font-size: 15px; line-height: 1.55; }
       .directive-a { font-size: 14.5px; line-height: 1.62; }
       .target-pill { min-height: 46px; font-size: 13.5px; }
-      .composer-wrap { padding: 8px 10px calc(8px + env(safe-area-inset-bottom)); }
-      .mode-btn { min-height: 40px; padding: 8px 12px; font-size: 13px; }
-      .turn-pill { min-height: 38px; padding: 8px 13px; font-size: 12.5px; }
-      .target-toggle-btn { min-height: 40px; padding: 8px 13px; font-size: 13px; }
-      .room-target-row .target-pill { min-height: 44px; font-size: 13px; }
-      .input-row input, .directive-input-row input { padding: 12px; font-size: 16px; min-height: 50px; }
-      .send-btn { min-height: 50px; padding: 12px 18px; font-size: 14.5px; }
-      .attach-btn { min-width: 50px; min-height: 50px; padding: 12px; }
+      /* 선택 칸 컴팩트: 한 줄로 줄이고 모드 설명 줄 숨김 */
+      .composer-wrap { padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); }
+      .mode-bar { flex-wrap: nowrap; gap: 4px; margin-bottom: 6px; overflow-x: auto; scrollbar-width: none; }
+      .mode-bar::-webkit-scrollbar { display: none; }
+      .toggle-group { padding: 2px; gap: 2px; flex-shrink: 0; }
+      .mode-btn { min-height: 32px; padding: 5px 8px; font-size: 12px; white-space: nowrap; }
+      .turns-pills { gap: 3px; flex-shrink: 0; }
+      .turn-pill { min-height: 32px; padding: 5px 9px; font-size: 12px; white-space: nowrap; }
+      .target-toggle-btn { min-height: 32px; padding: 5px 9px; font-size: 12px; flex-shrink: 0; }
+      .mode-guide { display: none; }
+      .room-target-row .target-pill { min-height: 38px; font-size: 12.5px; }
+      .input-row { gap: 6px; }
+      .input-row input, .directive-input-row input { padding: 10px; font-size: 16px; min-height: 44px; }
+      .send-btn { min-height: 44px; padding: 10px 16px; font-size: 14px; }
+      .attach-btn { min-width: 44px; min-height: 44px; padding: 10px; }
     }
 
     /* PC 넓은 화면 가독성 (모바일 세로 UI는 그대로) */
