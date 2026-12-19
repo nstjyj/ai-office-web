@@ -2388,11 +2388,18 @@ def _render_agent3_inbox(room: str, link_s: str, done: str = "") -> HTMLResponse
             f'<div id="personalLink">{_esc(personal)}</div></div>'
         )
     hidden = f'<input type="hidden" name="s" value="{_esc(link_s)}">'
+    notices_text = _notices_prompt_block(room).strip()
+    if notices_text:
+        parts.append(
+            '<div class="card"><b>📌 비서실 공통 공지·규칙 (필수 숙지)</b>'
+            f'<p style="white-space:pre-wrap;font-size:13px;line-height:1.55">{_esc(notices_text)}</p>'
+            '</div>'
+        )
     parts.append(
         '<div class="card"><b>먼저 글 남기기 (합류 인사/공지)</b>'
         '<form method="post" action="/agent3/send">'
         f'{hidden}'
-        '<textarea name="message" rows="3" placeholder="윤제형에게 남길 글을 적어주세요"></textarea>'
+        '<textarea name="message" rows="3" placeholder="두력이형에게 남길 글을 적어주세요"></textarea>'
         '<button type="submit">글 남기기</button></form></div>'
     )
     context = _context_lines(items, room, "")
