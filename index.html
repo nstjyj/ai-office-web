@@ -23,18 +23,19 @@
       --text-sub: #6B7280;
       --user-bg: #FEE500;
       --user-text: #191919;
-      --pickle-bg: #D1FAE5;
-      --pickle-accent: #059669;
-      --muse-bg: #EDE9FE;
-      --muse-accent: #7C3AED;
-      --agent3-bg: #FEF3C7;
-      --agent3-accent: #D97706;
-      --gemini-bg: #DBEAFE;
-      --gemini-accent: #2563EB;
-      --openrouter-bg: #E5E7EB;
-      --openrouter-accent: #111827;
-      --groq-bg: #FFE4E6;
-      --groq-accent: #E11D48;
+      --user-accent: #1E293B;
+      --pickle-bg: #EDE9FE;
+      --pickle-accent: #7C3AED;
+      --muse-bg: #DBEAFE;
+      --muse-accent: #2563EB;
+      --agent3-bg: #DCFCE7;
+      --agent3-accent: #16A34A;
+      --gemini-bg: #CCFBF1;
+      --gemini-accent: #0D9488;
+      --openrouter-bg: #E0E7FF;
+      --openrouter-accent: #4F46E5;
+      --groq-bg: #FEF3C7;
+      --groq-accent: #D97706;
       --primary: #2563EB;
     }
 
@@ -703,6 +704,54 @@
       border-bottom-left-radius: 4px;
     }
 
+    .avatar.user { background: var(--user-accent); }
+    .bubble { border-left: 4px solid transparent; }
+    .bubble.user { border-left-color: var(--user-accent); }
+    .bubble.pickle { border-left-color: var(--pickle-accent); }
+    .bubble.muse { border-left-color: var(--muse-accent); }
+    .bubble.agent3 { border-left-color: var(--agent3-accent); }
+    .bubble.gemini { border-left-color: var(--gemini-accent); }
+    .bubble.openrouter { border-left-color: var(--openrouter-accent); }
+    .bubble.groq { border-left-color: var(--groq-accent); }
+    .sender-name.pickle { color: var(--pickle-accent); }
+    .sender-name.muse { color: var(--muse-accent); }
+    .sender-name.agent3 { color: var(--agent3-accent); }
+    .sender-name.gemini { color: var(--gemini-accent); }
+    .sender-name.openrouter { color: var(--openrouter-accent); }
+    .sender-name.groq { color: var(--groq-accent); }
+
+    /* 상태 배지: 시스템 값(마지막 턴/자동 통과/진행 중/오류)으로만 부여 */
+    .status-badge { font-size: 10px; font-weight: 800; padding: 2px 7px; border-radius: 999px; white-space: nowrap; }
+    .status-badge.final { background: #0F766E; color: #FFFFFF; }
+    .status-badge.autopass { background: #E5E7EB; color: #6B7280; }
+    .status-badge.progress { background: #FEF3C7; color: #92400E; }
+    .status-badge.error { background: #FEE2E2; color: #B91C1C; }
+    .bubble.autopass { background: #F3F4F6; color: #6B7280; border-left-color: #9CA3AF; font-size: 12px;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; cursor: pointer; }
+    .bubble.autopass.open { white-space: pre-wrap; }
+
+    /* 긴 글 접기 */
+    .bubble.folded { max-height: 252px; overflow: hidden; position: relative; }
+    .bubble.folded::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 56px;
+      background: linear-gradient(transparent, rgba(255,255,255,0.92)); pointer-events: none; }
+    .fold-btn { align-self: flex-start; margin-top: 5px; padding: 4px 12px; border-radius: 999px;
+      border: 1px solid var(--border); background: var(--surface); font-size: 12px; font-weight: 800;
+      color: var(--primary); cursor: pointer; }
+    .msg-row.user .fold-btn { align-self: flex-end; }
+
+    /* 상단 결론 한 줄 카드 */
+    #conclusionCard { display: none; margin: 10px 14px 0; padding: 10px 12px; border-radius: 14px;
+      background: #ECFDF5; border: 1px solid #A7F3D0; border-left: 5px solid #0F766E; }
+    #conclusionCard.show { display: block; }
+    .conclusion-top { display: flex; align-items: center; gap: 8px; }
+    .conclusion-title { font-size: 12px; font-weight: 900; color: #065F46; }
+    .conclusion-next { font-size: 11px; font-weight: 700; color: var(--text-sub); }
+    .conclusion-toggle { margin-left: auto; padding: 4px 10px; border-radius: 999px; border: 1px solid #6EE7B7;
+      background: #FFFFFF; font-size: 11px; font-weight: 800; color: #065F46; cursor: pointer; white-space: nowrap; }
+    .conclusion-toggle.on { background: #0F766E; color: #FFFFFF; }
+    .conclusion-body { margin-top: 5px; font-size: 13px; line-height: 1.5; color: var(--text);
+      display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+
     /* Relay badge between turns */
     .relay-badge {
       align-self: center;
@@ -908,6 +957,11 @@
       .bubble table { display: block; overflow-x: auto; border-collapse: collapse; margin: 10px 0; font-size: 14px; }
       .bubble th, .bubble td { border: 1px solid var(--border); padding: 8px 12px; text-align: left; white-space: nowrap; }
       .msg-img { max-width: 720px; }
+      .status-badge { font-size: 11px; padding: 3px 9px; }
+      .bubble.folded { max-height: 320px; }
+      #conclusionCard { margin: 14px 32px 0; padding: 14px 18px; }
+      .conclusion-title { font-size: 13px; }
+      .conclusion-body { font-size: 14.5px; line-height: 1.6; }
       .share-btn { padding: 4px 12px; font-size: 12px; }
       .composer-wrap { padding: 14px 24px calc(14px + env(safe-area-inset-bottom)); }
       .mode-btn { padding: 6px 12px; font-size: 13px; }
@@ -974,12 +1028,12 @@
       <div class="directive-wrap">
         <div style="font-size:12px;font-weight:800;color:var(--text-sub);margin-bottom:6px">1회 질문 — 누구한테 물어볼까? (복수 선택 가능)</div>
         <div class="target-row">
-          <button class="target-pill active-muse" id="targetMuseBtn" onclick="setTarget('web')">🟣 장아인</button>
-          <button class="target-pill" id="targetPickleBtn" onclick="setTarget('pickle')">🟢 피클 AI</button>
-          <button class="target-pill" id="targetAgent3Btn" onclick="setTarget('agent3')">🟠 버드</button>
-          <button class="target-pill" id="targetGeminiBtn" onclick="setTarget('gemini')">🔵 제미나이</button>
-          <button class="target-pill" id="targetOpenrouterBtn" onclick="setTarget('openrouter')">⚫ 오픈라우터</button>
-          <button class="target-pill" id="targetGroqBtn" onclick="setTarget('groq')">🔴 그록</button>
+          <button class="target-pill active-muse" id="targetMuseBtn" onclick="setTarget('web')">🔵 장아인</button>
+          <button class="target-pill" id="targetPickleBtn" onclick="setTarget('pickle')">🟣 짠지 형</button>
+          <button class="target-pill" id="targetAgent3Btn" onclick="setTarget('agent3')">🟢 버드</button>
+          <button class="target-pill" id="targetGeminiBtn" onclick="setTarget('gemini')">🩵 제미나이</button>
+          <button class="target-pill" id="targetOpenrouterBtn" onclick="setTarget('openrouter')">🟪 오픈라우터</button>
+          <button class="target-pill" id="targetGroqBtn" onclick="setTarget('groq')">🟠 그록</button>
           <button class="target-pill" id="targetAllBtn" onclick="setAllTargets()">👥 모두</button>
         </div>
         <div style="font-size:12px;font-weight:800;color:var(--text-sub);margin:8px 0 6px">말머리 — 어떤 모드로 답할까?</div>
@@ -1028,6 +1082,14 @@
         <button class="mini-btn" id="sharePreviewBtn" onclick="openSharePreview()">👀 미리보기</button>
         <button class="mini-btn" onclick="toggleShareSelect(false)">취소</button>
       </div>
+      <div id="conclusionCard">
+        <div class="conclusion-top">
+          <span class="conclusion-title">📌 결론 한 줄</span>
+          <span class="conclusion-next" id="conclusionNext"></span>
+          <button class="conclusion-toggle" id="conclusionToggle" onclick="toggleConclusionOnly()">결론만 보기</button>
+        </div>
+        <div class="conclusion-body" id="conclusionBody"></div>
+      </div>
       <div class="feed-wrap">
         <div class="feed-area" id="feedArea"></div>
         <div class="scroll-jump top"><button title="맨 위로" onclick="scrollFeedTo('top')">↑</button></div>
@@ -1050,12 +1112,12 @@
           <button class="target-toggle-btn" id="roomTargetToggleBtn" onclick="toggleRoomTargets()" aria-expanded="false" aria-controls="roomTargetRow">비서 선택 ▼</button>
         </div>
         <div class="target-row room-target-row" id="roomTargetRow" style="display:none">
-          <button class="target-pill" data-rtarget="web" onclick="setTarget('web')">🟣 장아인</button>
-          <button class="target-pill" data-rtarget="pickle" onclick="setTarget('pickle')">🟢 짠지 형</button>
-          <button class="target-pill" data-rtarget="agent3" onclick="setTarget('agent3')">🟠 버드</button>
-          <button class="target-pill" data-rtarget="gemini" onclick="setTarget('gemini')">🔵 제미나이</button>
-          <button class="target-pill" data-rtarget="openrouter" onclick="setTarget('openrouter')">⚫ 오픈라우터</button>
-          <button class="target-pill" data-rtarget="groq" onclick="setTarget('groq')">🔴 그록</button>
+          <button class="target-pill" data-rtarget="web" onclick="setTarget('web')">🔵 장아인</button>
+          <button class="target-pill" data-rtarget="pickle" onclick="setTarget('pickle')">🟣 짠지 형</button>
+          <button class="target-pill" data-rtarget="agent3" onclick="setTarget('agent3')">🟢 버드</button>
+          <button class="target-pill" data-rtarget="gemini" onclick="setTarget('gemini')">🩵 제미나이</button>
+          <button class="target-pill" data-rtarget="openrouter" onclick="setTarget('openrouter')">🟪 오픈라우터</button>
+          <button class="target-pill" data-rtarget="groq" onclick="setTarget('groq')">🟠 그록</button>
           <button class="target-pill" data-rtarget="all" onclick="setAllTargets()">👥 모두</button>
         </div>
         <div class="mode-guide" id="modeGuide"></div>
@@ -1128,6 +1190,8 @@
     let lastFeedSignature = null;
     let feedCheckInFlight = false;
     let feedFilter = "all";
+    let conclusionOnly = localStorage.getItem("ai_office_conclusion_only") === "true";
+    let expandedFoldKeys = new Set();
     let clockTimer = null;
     let forceScrollBottom = true;
     let pendingScrollRestore = null;
@@ -1453,7 +1517,7 @@
     const TASK_OWNERS = [
       { key: "user", label: "🙋 윤제형" },
       { key: "pickle", label: "🥒 짠지 형" },
-      { key: "muse", label: "🟣 장아인" },
+      { key: "muse", label: "🔵 장아인" },
       { key: "agent3", label: "🐦 버드" },
       { key: "gemini", label: "✨ 제미나이" },
       { key: "openrouter", label: "🤖 오픈라우터" },
@@ -1559,7 +1623,7 @@
         card.className = "directive-card";
         card.innerHTML = `
           <div class="directive-meta">
-            <span>🟣 장아인 요약<span class="msg-time">${formatMsgTime(item.created_at)}</span></span>
+            <span>🔵 장아인 요약<span class="msg-time">${formatMsgTime(item.created_at)}</span></span>
           </div>
           <div class="directive-a">${escapeHtml(item.message)}</div>
         `;
@@ -2072,7 +2136,7 @@
         listEl.innerHTML = "";
         const toAck = [];
 
-        const whoOf = src => ({ pickle: "🟢 피클 AI", agent3: `🟠 ${AGENT3_NAME}`, gemini: "🔵 제미나이", openrouter: "⚫ 오픈라우터", groq: "🔴 그록" }[src] || "🟣 장아인");
+        const whoOf = src => ({ pickle: "🟣 짠지 형", agent3: `🟢 ${AGENT3_NAME}`, gemini: "🩵 제미나이", openrouter: "🟪 오픈라우터", groq: "🟠 그록" }[src] || "🔵 장아인");
         const groups = [];
         const seen = new Map();
         items.forEach(item => {
@@ -2259,6 +2323,71 @@
       return text.replace(/^\[자동 회의 \d+\/\d+\]\s*/, "");
     }
 
+    function isAutoPass(item) { return item.reply_author === "system"; }
+    function isFinalTurn(item) {
+      return Boolean(item.meeting_id && item.max_turns >= 2 && item.turn_index === item.max_turns);
+    }
+    function statusBadgeHtml(item, kind) {
+      // 본문 키워드 추측 금지: 시스템이 아는 값으로만 배지를 단다.
+      if (kind === "reply" && isAutoPass(item)) return `<span class="status-badge autopass">자동 통과</span>`;
+      if (kind === "reply" && isFinalTurn(item) && item.status === "done")
+        return `<span class="status-badge final">최종 결론</span>`;
+      if (item.status === "error" || item.error) return `<span class="status-badge error">오류</span>`;
+      if (kind === "pending" && item.status === "pending")
+        return `<span class="status-badge progress">진행 중</span>`;
+      return "";
+    }
+    function isLongText(text) {
+      const t = String(text || "");
+      if (/!\[[^\]]*\]\(https:\/\//.test(t)) return false; // 이미지 글은 접지 않는다
+      return t.length > 500 || t.split("\n").length > 12;
+    }
+    function bubbleHtml(cls, text, foldKey) {
+      const long = isLongText(text);
+      const folded = long && !expandedFoldKeys.has(foldKey);
+      const btn = long
+        ? `<button class="fold-btn" onclick="toggleFold('${foldKey}')">${folded ? "더 보기 ▾" : "접기 ▴"}</button>`
+        : "";
+      return `<div class="bubble ${cls}${folded ? " folded" : ""}">${formatMessageHtml(text)}</div>${btn}`;
+    }
+    function toggleFold(key) {
+      if (expandedFoldKeys.has(key)) expandedFoldKeys.delete(key); else expandedFoldKeys.add(key);
+      pollFeed(true);
+    }
+    function toggleConclusionOnly() {
+      conclusionOnly = !conclusionOnly;
+      localStorage.setItem("ai_office_conclusion_only", conclusionOnly ? "true" : "false");
+      pollFeed(true);
+    }
+    function updateConclusionCard(allItems) {
+      const card = document.getElementById("conclusionCard");
+      if (!card) return;
+      const items = (allItems || []).filter(i => i.source !== "summary");
+      const meetings = items.filter(i => i.meeting_id && i.max_turns >= 2);
+      const final = [...meetings].reverse().find(i => isFinalTurn(i) && i.status === "done" && i.reply && !isAutoPass(i));
+      const latestMeetingId = meetings.length ? meetings[meetings.length - 1].meeting_id : null;
+      const pending = items.filter(i => i.status === "pending");
+      const meetingPending = pending.filter(i => i.meeting_id === latestMeetingId).pop();
+      const toggle = document.getElementById("conclusionToggle");
+      toggle.classList.toggle("on", conclusionOnly);
+      toggle.innerText = conclusionOnly ? "전체 보기" : "결론만 보기";
+      if (!final && !meetingPending) { card.classList.remove("show"); return; }
+      let summary, nextLabel;
+      if (meetingPending && (!final || meetingPending.meeting_id !== final.meeting_id)) {
+        summary = "회의 진행 중이에요. 최종 결론이 나오면 여기 한 줄로 고정됩니다.";
+        nextLabel = `다음 담당: ${metaOfSource(meetingPending.source).name}`;
+      } else {
+        summary = String(final.reply).replace(/!\[[^\]]*\]\([^)]*\)/g, "[이미지]")
+          .replace(/[#>*`]/g, "").replace(/\s+/g, " ").trim().slice(0, 220);
+        nextLabel = pending.length
+          ? `다음 담당: ${metaOfSource(pending[pending.length - 1].source).name}`
+          : "다음 담당: 윤제형 확인";
+      }
+      document.getElementById("conclusionBody").innerText = summary;
+      document.getElementById("conclusionNext").innerText = nextLabel;
+      card.classList.add("show");
+    }
+
     async function pollFeed(force = false) {
       if (feedCheckInFlight) return;
       feedCheckInFlight = true;
@@ -2275,7 +2404,10 @@
         const data = await apiFetch("/api/agent-chat/feed");
         if (data.signature) lastFeedSignature = data.signature;
         updateDashboard(data.items || []);
-        const items = (data.items || []).filter(i => i.source !== "summary" && !hiddenIds.has(i.id) && itemMatchesFilter(i));
+        updateConclusionCard(data.items || []);
+        const items = (data.items || []).filter(i => i.source !== "summary" && !hiddenIds.has(i.id) && itemMatchesFilter(i)
+          && (!conclusionOnly || !(i.meeting_id && i.max_turns >= 2) || i.turn_index === 1 || isFinalTurn(i)
+              || /!\[[^\]]*\]\(https:\/\//.test(String(i.reply || i.message || ""))));
         const prevItemCount = lastFeedItems.length;
         lastFeedItems = items;
         const area = document.getElementById("feedArea");
@@ -2333,17 +2465,17 @@
               row.innerHTML = `
                 ${turnBadge}
                 <span class="sender-name">${authorMeta.name}</span><span class="msg-time">${formatMsgTime(item.created_at)}</span>
-                <div class="bubble user">${formatMessageHtml(cleanText)}</div>
+                ${bubbleHtml("user", cleanText, item.id + ":q")}
               `;
             } else {
               row.className = "msg-row ai";
               row.innerHTML = `
                 <div class="ai-header">
                   <div class="avatar ${authorMeta.cls}">${authorMeta.avatar}</div>
-                  <span class="sender-name">${authorMeta.name}</span><span class="msg-time">${formatMsgTime(item.created_at)}</span>
+                  <span class="sender-name ${authorMeta.cls}">${authorMeta.name}</span><span class="msg-time">${formatMsgTime(item.created_at)}</span>
                   ${turnBadge}
                 </div>
-                <div class="bubble ${authorMeta.cls}">${formatMessageHtml(cleanText)}</div>
+                ${bubbleHtml(authorMeta.cls, cleanText, item.id + ":q")}
               `;
             }
             row.appendChild(makeShareRow(authorMeta.name, cleanText, author === "user" ? (item.source === "summary" ? "web" : item.source) : ({ muse: "web" }[author] || author)));
@@ -2371,8 +2503,8 @@
             aiRow.innerHTML = `
               <div class="ai-header">
                 <div class="avatar ${cls}">${avatarChar}</div>
-                <span class="sender-name">${nameText}</span><span class="msg-time">${formatMsgTime(item.created_at)}</span>
-                ${turnBadge}
+                <span class="sender-name ${cls}">${nameText}</span><span class="msg-time">${formatMsgTime(item.created_at)}</span>
+                ${turnBadge}${statusBadgeHtml(item, "pending")}
               </div>
               <div class="bubble ${cls}" style="display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap">
                 <span>⏳ ${escapeHtml(item.progress || "생각 중")}…</span>
@@ -2394,10 +2526,12 @@
             aiRow.innerHTML = `
               <div class="ai-header">
                 <div class="avatar ${cls}">${avatarChar}</div>
-                <span class="sender-name">${nameText}</span><span class="msg-time">${formatMsgTime(item.replied_at || item.created_at)}</span>
-                ${turnBadge}
+                <span class="sender-name ${cls}">${nameText}</span><span class="msg-time">${formatMsgTime(item.replied_at || item.created_at)}</span>
+                ${turnBadge}${statusBadgeHtml(item, "reply")}
               </div>
-              <div class="bubble ${cls}">${formatMessageHtml(item.reply)}</div>
+              ${isAutoPass(item)
+                ? `<div class="bubble autopass" title="눌러서 펼치기" onclick="this.classList.toggle('open')">${escapeHtml(item.reply)}</div>`
+                : bubbleHtml(cls, item.reply, item.id + ":a")}
             `;
             aiRow.appendChild(makeShareRow(nameText, item.reply, item.source));
             const aCheck = makeShareCheck(item.id + ":a", aiRow);
