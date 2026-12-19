@@ -1279,17 +1279,13 @@
   </div>
 
   <div class="share-modal-bg" id="noticeModalBg" onclick="if(event.target===this) closeNoticeModal()">
-    <div class="share-modal">
-      <div style="font-size:15px;font-weight:900">📌 비서실 공통 공지·규칙</div>
-      <div style="font-size:12px;color:var(--text-sub)">여기에 쌓인 규칙은 모든 비서 호출·회의 프롬프트에 자동 포함돼요.</div>
-      <div id="noticeListBox" style="max-height:260px;overflow-y:auto;display:flex;flex-direction:column;gap:8px;margin:4px 0"></div>
-      <div style="display:flex;gap:6px">
-        <input id="noticeNewInput" type="text" placeholder="새 공지·규칙 입력 (또는 짠지에게 말로 지시)" style="flex:1;padding:8px 10px;border:1px solid var(--border);border-radius:10px;background:var(--bg);color:var(--text);font-size:13px" onkeydown="if(event.key==='Enter'){event.preventDefault();addNotice();}" />
-        <button class="send-btn" onclick="addNotice()">추가</button>
-      </div>
-      <div style="display:flex;justify-content:flex-end">
+    <div class="share-modal" style="max-width:720px;max-height:88vh">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+        <div style="font-size:16px;font-weight:900">📌 비서실 공통 공지·규칙 <span id="noticeModalCount" style="font-size:13px;font-weight:600;color:var(--text-sub)"></span></div>
         <button class="mini-btn" onclick="closeNoticeModal()">닫기</button>
       </div>
+      <div style="font-size:12px;color:var(--text-sub)">여기에 쌓인 규칙은 모든 비서 호출·회의 프롬프트에 자동 포함돼요. (추가·수정은 짠지에게 말로 지시)</div>
+      <div id="noticeListBox" style="max-height:66vh;overflow-y:auto;display:flex;flex-direction:column;gap:8px;margin:4px 0;padding-right:4px"></div>
     </div>
   </div>
 
@@ -2900,15 +2896,22 @@
     }
     function renderNoticeList() {
       const box = document.getElementById("noticeListBox");
+      const cnt = document.getElementById("noticeModalCount");
+      if (cnt) cnt.textContent = _cachedNotices.length ? `(${_cachedNotices.length}개)` : "";
       if (!box) return;
       if (!_cachedNotices.length) {
         box.innerHTML = '<div style="font-size:12px;color:var(--text-sub);padding:12px 0;text-align:center">등록된 공지가 없어요.</div>';
         return;
       }
-      box.innerHTML = _cachedNotices.map(n => {
-        const safe = String(n.text || "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+      box.innerHTML = _cachedNotices.map((n, idx) => {
+        const raw = String(n.text || "");
+        const safe = raw.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+        const colonIdx = safe.indexOf(":");
+        const formatted = (colonIdx > 0 && colonIdx < 28)
+          ? `<strong>${safe.slice(0, colonIdx)}</strong>:${safe.slice(colonIdx + 1)}`
+          : safe;
         const nid = String(n.id || "").replace(/'/g,"");
-        return `<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px;padding:8px 10px;border:1px solid var(--border);border-radius:10px;background:var(--bg);font-size:13px;line-height:1.45"><span>• ${safe}</span><button class="mini-btn" style="flex-shrink:0;padding:2px 7px;font-size:11px" onclick="removeNotice('${nid}')">삭제</button></div>`;
+        return `<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:var(--bg);font-size:13px;line-height:1.55"><div style="flex:1;word-break:keep-all"><span style="display:inline-block;min-width:22px;font-weight:800;color:#7C3AED">${idx + 1}.</span>${formatted}</div><button class="mini-btn" style="flex-shrink:0;padding:2px 7px;font-size:11px" onclick="removeNotice('${nid}')">삭제</button></div>`;
       }).join("");
     }
     function openNoticeModal() {
