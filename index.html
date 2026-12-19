@@ -14,6 +14,7 @@
   <title>AI 비서실</title>
   <script src="config.js"></script>
   <script src="https://accounts.google.com/gsi/client" async defer></script>
+  <script>try{if(localStorage.getItem("ai_office_theme")==="dark")document.documentElement.dataset.theme="dark";}catch(e){}</script>
   <style>
     :root {
       --bg: #F3F4F6;
@@ -38,6 +39,41 @@
       --groq-accent: #D97706;
       --primary: #2563EB;
     }
+
+
+    /* 다크모드 */
+    html[data-theme="dark"] {
+      --bg: #0B1220; --surface: #111827; --border: #2A3548;
+      --text: #E5E7EB; --text-sub: #9CA3AF;
+      --user-bg: #713F12; --user-text: #FEF3C7; --user-accent: #FACC15;
+      --pickle-bg: #2E1065; --pickle-accent: #A78BFA;
+      --muse-bg: #172554; --muse-accent: #60A5FA;
+      --agent3-bg: #052E16; --agent3-accent: #4ADE80;
+      --gemini-bg: #042F2E; --gemini-accent: #2DD4BF;
+      --openrouter-bg: #1E1B4B; --openrouter-accent: #818CF8;
+      --groq-bg: #451A03; --groq-accent: #FBBF24;
+      --primary: #3B82F6;
+      color-scheme: dark;
+    }
+    html[data-theme="dark"] .bubble { color: var(--text); }
+    html[data-theme="dark"] .status-badge.autopass { background:#1F2937; color:#9CA3AF; }
+    html[data-theme="dark"] .status-badge.progress { background:#451A03; color:#FCD34D; }
+    html[data-theme="dark"] .status-badge.error { background:#450A0A; color:#FCA5A5; }
+    html[data-theme="dark"] .bubble.autopass { background:#1F2937; color:#9CA3AF; }
+    html[data-theme="dark"] #conclusionCard { background:#052E22; border-color:#065F46; }
+    html[data-theme="dark"] .conclusion-title { color:#6EE7B7; }
+    html[data-theme="dark"] .conclusion-toggle { background:#111827; color:#6EE7B7; border-color:#065F46; }
+    html[data-theme="dark"] .conclusion-toggle.on { background:#0F766E; color:#FFFFFF; }
+    html[data-theme="dark"] .share-bar { background:#052E22; }
+    html[data-theme="dark"] input, html[data-theme="dark"] textarea, html[data-theme="dark"] select {
+      background:#0F172A; color:var(--text); border-color:var(--border); }
+    html[data-theme="dark"] input::placeholder, html[data-theme="dark"] textarea::placeholder { color:#64748B; }
+    html[data-theme="dark"] .mode-btn.active { background:#1F2937; }
+    html[data-theme="dark"] .feed-area { background:#0B1220; }
+    html[data-theme="dark"] .invite-card { background:#451A03; }
+    html[data-theme="dark"] .directive-a, html[data-theme="dark"] .directive-card { background:#0F172A; }
+    .theme-btn { padding:6px 10px; border-radius:999px; border:1px solid var(--border);
+      background:var(--bg); color:var(--text); font-size:13px; font-weight:800; cursor:pointer; }
 
     * {
       box-sizing: border-box;
@@ -1048,6 +1084,7 @@
       <div class="brand">🏢 AI 비서실</div>
       <div class="user-area">
         <span id="userEmailLabel"></span>
+        <button class="theme-btn" id="themeBtn" onclick="toggleTheme()" title="다크모드 전환">🌙</button>
         <button class="logout-btn" id="pushBtn" onclick="enablePush()">🔔 알림 켜기</button>
         <button class="logout-btn" onclick="logout()">로그아웃</button>
       </div>
@@ -2408,6 +2445,23 @@
       if (expandedFoldKeys.has(key)) expandedFoldKeys.delete(key); else expandedFoldKeys.add(key);
       pollFeed(true);
     }
+
+    function applyThemeLabel() {
+      const dark = document.documentElement.dataset.theme === "dark";
+      const b = document.getElementById("themeBtn");
+      if (b) b.innerText = dark ? "☀️" : "🌙";
+      const m = document.querySelector('meta[name="theme-color"]');
+      if (m) m.setAttribute("content", dark ? "#0B1220" : "#0F766E");
+    }
+    function toggleTheme() {
+      const dark = document.documentElement.dataset.theme !== "dark";
+      if (dark) document.documentElement.dataset.theme = "dark";
+      else delete document.documentElement.dataset.theme;
+      try { localStorage.setItem("ai_office_theme", dark ? "dark" : "light"); } catch (e) {}
+      applyThemeLabel();
+    }
+    document.addEventListener("DOMContentLoaded", applyThemeLabel);
+
     function toggleConclusionOnly() {
       conclusionOnly = !conclusionOnly;
       localStorage.setItem("ai_office_conclusion_only", conclusionOnly ? "true" : "false");
