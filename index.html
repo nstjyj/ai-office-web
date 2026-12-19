@@ -25,18 +25,18 @@
       --user-bg: #FEE500;
       --user-text: #191919;
       --user-accent: #1E293B;
-      --pickle-bg: #EDE9FE;
-      --pickle-accent: #7C3AED;
+      --pickle-bg: #DCFCE7;
+      --pickle-accent: #16A34A;
       --muse-bg: #DBEAFE;
       --muse-accent: #2563EB;
-      --agent3-bg: #DCFCE7;
-      --agent3-accent: #16A34A;
-      --gemini-bg: #CCFBF1;
-      --gemini-accent: #0D9488;
-      --openrouter-bg: #E0E7FF;
-      --openrouter-accent: #4F46E5;
-      --groq-bg: #FEF3C7;
-      --groq-accent: #D97706;
+      --agent3-bg: #FEF9C3;
+      --agent3-accent: #A16207;
+      --gemini-bg: #EDE9FE;
+      --gemini-accent: #7C3AED;
+      --openrouter-bg: #E5E7EB;
+      --openrouter-accent: #111827;
+      --groq-bg: #FEE2E2;
+      --groq-accent: #DC2626;
       --primary: #2563EB;
     }
 
@@ -46,12 +46,12 @@
       --bg: #14181F; --surface: #1B2029; --border: #333B47;
       --text: #D9DEE7; --text-sub: #A3ABB8;
       --user-bg: #4A3A14; --user-text: #F3E5C0; --user-accent: #FACC15;
-      --pickle-bg: #2C2342; --pickle-accent: #A78BFA;
+      --pickle-bg: #17301F; --pickle-accent: #4ADE80;
       --muse-bg: #1E2A44; --muse-accent: #60A5FA;
-      --agent3-bg: #17301F; --agent3-accent: #4ADE80;
-      --gemini-bg: #14302E; --gemini-accent: #2DD4BF;
-      --openrouter-bg: #26224A; --openrouter-accent: #818CF8;
-      --groq-bg: #3D2A12; --groq-accent: #FBBF24;
+      --agent3-bg: #3A3412; --agent3-accent: #FDE047;
+      --gemini-bg: #2C2342; --gemini-accent: #A78BFA;
+      --openrouter-bg: #262B33; --openrouter-accent: #D1D5DB;
+      --groq-bg: #3D1616; --groq-accent: #F87171;
       --primary: #3B82F6;
       color-scheme: dark;
     }
@@ -228,6 +228,8 @@
     .dash-agent.gemini .count-circle { background: var(--gemini-accent); }
     .dash-agent.openrouter .count-circle { background: var(--openrouter-accent); }
     .dash-agent.groq .count-circle { background: var(--groq-accent); }
+    html[data-theme="dark"] .dash-agent.openrouter .count-circle, html[data-theme="dark"] .avatar.openrouter { color: #111827; }
+    html[data-theme="dark"] .dash-agent.agent3 .count-circle, html[data-theme="dark"] .avatar.agent3 { color: #422006; }
     .dash-agent.zero .count-circle { opacity: 0.45; }
     .remain-count { font-size: 10px; color: #A7F3D0; min-height: 12px; }
     .dash-agent.active { outline: 2px solid #F59E0B; outline-offset: 1px; }
@@ -270,6 +272,12 @@
       color: #ECFDF5;
       border-color: #0B2E2A;
     }
+    .filter-pill.active[data-filter="muse"] { background: var(--muse-bg); color: var(--muse-accent); border-color: var(--muse-accent); }
+    .filter-pill.active[data-filter="pickle"] { background: var(--pickle-bg); color: var(--pickle-accent); border-color: var(--pickle-accent); }
+    .filter-pill.active[data-filter="agent3"] { background: var(--agent3-bg); color: var(--agent3-accent); border-color: var(--agent3-accent); }
+    .filter-pill.active[data-filter="gemini"] { background: var(--gemini-bg); color: var(--gemini-accent); border-color: var(--gemini-accent); }
+    .filter-pill.active[data-filter="openrouter"] { background: var(--openrouter-bg); color: var(--openrouter-accent); border-color: var(--openrouter-accent); }
+    .filter-pill.active[data-filter="groq"] { background: var(--groq-bg); color: var(--groq-accent); border-color: var(--groq-accent); }
 
     .user-area {
       display: flex;
@@ -383,6 +391,24 @@
       background: var(--agent3-bg);
       border-color: var(--agent3-accent);
       color: var(--agent3-accent);
+    }
+
+    .target-pill.active-gemini {
+      background: var(--gemini-bg);
+      border-color: var(--gemini-accent);
+      color: var(--gemini-accent);
+    }
+
+    .target-pill.active-openrouter {
+      background: var(--openrouter-bg);
+      border-color: var(--openrouter-accent);
+      color: var(--openrouter-accent);
+    }
+
+    .target-pill.active-groq {
+      background: var(--groq-bg);
+      border-color: var(--groq-accent);
+      color: var(--groq-accent);
     }
 
     /* 버드 초대 */
@@ -1072,7 +1098,7 @@
   <div id="loginGate">
     <div class="login-card">
       <h1>🏢 AI 비서실</h1>
-      <p>허용된 Google 계정으로 로그인하면<br>장아인 · 피클 AI · 버드 · 제미나이 · 오픈라우터 · 그록 통합 비서실에 입장합니다.</p>
+      <p>허용된 Google 계정으로 로그인하면<br>장슈타인 · 피클 AI · 버드 · 미나 · 라우터 · 그록 통합 비서실에 입장합니다.</p>
       <div id="g_id_signin_btn"></div>
       <div class="login-error" id="loginError"></div>
     </div>
@@ -1097,11 +1123,11 @@
       </div>
       <div id="dashHeadline" style="display:none">확인 중…</div>
       <div class="dash-agents">
-        <button class="dash-agent muse zero" id="dashMuse" onclick="setFeedFilter('muse')"><span class="count-circle" id="countMuse">0</span><span>장아인</span><span class="remain-count" id="remainMuse"></span></button>
+        <button class="dash-agent muse zero" id="dashMuse" onclick="setFeedFilter('muse')"><span class="count-circle" id="countMuse">0</span><span>장슈타인</span><span class="remain-count" id="remainMuse"></span></button>
         <button class="dash-agent pickle zero" id="dashPickle" onclick="setFeedFilter('pickle')"><span class="count-circle" id="countPickle">0</span><span>짠지</span><span class="remain-count" id="remainPickle"></span></button>
         <button class="dash-agent agent3 zero" id="dashAgent3" onclick="setFeedFilter('agent3')"><span class="count-circle" id="countAgent3">0</span><span>버드</span><span class="remain-count" id="remainAgent3"></span></button>
-        <button class="dash-agent gemini zero" id="dashGemini" onclick="setFeedFilter('gemini')"><span class="count-circle" id="countGemini">0</span><span>제미나이</span><span class="remain-count" id="remainGemini"></span></button>
-        <button class="dash-agent openrouter zero" id="dashOpenrouter" onclick="setFeedFilter('openrouter')"><span class="count-circle" id="countOpenrouter">0</span><span>오픈라우터</span><span class="remain-count" id="remainOpenrouter"></span></button>
+        <button class="dash-agent gemini zero" id="dashGemini" onclick="setFeedFilter('gemini')"><span class="count-circle" id="countGemini">0</span><span>미나</span><span class="remain-count" id="remainGemini"></span></button>
+        <button class="dash-agent openrouter zero" id="dashOpenrouter" onclick="setFeedFilter('openrouter')"><span class="count-circle" id="countOpenrouter">0</span><span>라우터</span><span class="remain-count" id="remainOpenrouter"></span></button>
         <button class="dash-agent groq zero" id="dashGroq" onclick="setFeedFilter('groq')"><span class="count-circle" id="countGroq">0</span><span>그록</span><span class="remain-count" id="remainGroq"></span></button>
       </div>
       <div id="dashStatus" style="display:none"></div>
@@ -1119,12 +1145,12 @@
       <div class="directive-wrap">
         <div style="font-size:12px;font-weight:800;color:var(--text-sub);margin-bottom:6px">1회 질문 — 누구한테 물어볼까? (복수 선택 가능)</div>
         <div class="target-row">
-          <button class="target-pill active-muse" id="targetMuseBtn" onclick="setTarget('web')">🔵 장아인</button>
-          <button class="target-pill" id="targetPickleBtn" onclick="setTarget('pickle')">🟣 짠지 형</button>
-          <button class="target-pill" id="targetAgent3Btn" onclick="setTarget('agent3')">🟢 버드</button>
-          <button class="target-pill" id="targetGeminiBtn" onclick="setTarget('gemini')">🩵 제미나이</button>
-          <button class="target-pill" id="targetOpenrouterBtn" onclick="setTarget('openrouter')">🟪 오픈라우터</button>
-          <button class="target-pill" id="targetGroqBtn" onclick="setTarget('groq')">🟠 그록</button>
+          <button class="target-pill active-muse" id="targetMuseBtn" onclick="setTarget('web')">🔵 장슈타인</button>
+          <button class="target-pill" id="targetPickleBtn" onclick="setTarget('pickle')">🟢 짠지</button>
+          <button class="target-pill" id="targetAgent3Btn" onclick="setTarget('agent3')">🟡 버드</button>
+          <button class="target-pill" id="targetGeminiBtn" onclick="setTarget('gemini')">🟣 미나</button>
+          <button class="target-pill" id="targetOpenrouterBtn" onclick="setTarget('openrouter')">⚫ 라우터</button>
+          <button class="target-pill" id="targetGroqBtn" onclick="setTarget('groq')">🔴 그록</button>
           <button class="target-pill" id="targetAllBtn" onclick="setAllTargets()">👥 모두</button>
         </div>
         <div style="font-size:12px;font-weight:800;color:var(--text-sub);margin:8px 0 6px">말머리 — 어떤 모드로 답할까?</div>
@@ -1150,11 +1176,11 @@
     <div id="panel-room" class="tab-panel active">
       <div class="filter-row">
         <button class="filter-pill active" data-filter="all" onclick="setFeedFilter('all')">전체</button>
-        <button class="filter-pill" data-filter="muse" onclick="setFeedFilter('muse')">장아인</button>
+        <button class="filter-pill" data-filter="muse" onclick="setFeedFilter('muse')">장슈타인</button>
         <button class="filter-pill" data-filter="pickle" onclick="setFeedFilter('pickle')">짠지</button>
         <button class="filter-pill" data-filter="agent3" onclick="setFeedFilter('agent3')">버드</button>
-        <button class="filter-pill" data-filter="gemini" onclick="setFeedFilter('gemini')">제미나이</button>
-        <button class="filter-pill" data-filter="openrouter" onclick="setFeedFilter('openrouter')">오픈라우터</button>
+        <button class="filter-pill" data-filter="gemini" onclick="setFeedFilter('gemini')">미나</button>
+        <button class="filter-pill" data-filter="openrouter" onclick="setFeedFilter('openrouter')">라우터</button>
         <button class="filter-pill" data-filter="groq" onclick="setFeedFilter('groq')">그록</button>
       </div>
       <div class="room-toolbar">
@@ -1203,12 +1229,12 @@
           <button class="target-toggle-btn" id="roomTargetToggleBtn" onclick="toggleRoomTargets()" aria-expanded="false" aria-controls="roomTargetRow">비서 선택 ▼</button>
         </div>
         <div class="target-row room-target-row" id="roomTargetRow" style="display:none">
-          <button class="target-pill" data-rtarget="web" onclick="setTarget('web')">🔵 장아인</button>
-          <button class="target-pill" data-rtarget="pickle" onclick="setTarget('pickle')">🟣 짠지 형</button>
-          <button class="target-pill" data-rtarget="agent3" onclick="setTarget('agent3')">🟢 버드</button>
-          <button class="target-pill" data-rtarget="gemini" onclick="setTarget('gemini')">🩵 제미나이</button>
-          <button class="target-pill" data-rtarget="openrouter" onclick="setTarget('openrouter')">🟪 오픈라우터</button>
-          <button class="target-pill" data-rtarget="groq" onclick="setTarget('groq')">🟠 그록</button>
+          <button class="target-pill" data-rtarget="web" onclick="setTarget('web')">🔵 장슈타인</button>
+          <button class="target-pill" data-rtarget="pickle" onclick="setTarget('pickle')">🟢 짠지</button>
+          <button class="target-pill" data-rtarget="agent3" onclick="setTarget('agent3')">🟡 버드</button>
+          <button class="target-pill" data-rtarget="gemini" onclick="setTarget('gemini')">🟣 미나</button>
+          <button class="target-pill" data-rtarget="openrouter" onclick="setTarget('openrouter')">⚫ 라우터</button>
+          <button class="target-pill" data-rtarget="groq" onclick="setTarget('groq')">🔴 그록</button>
           <button class="target-pill" data-rtarget="all" onclick="setAllTargets()">👥 모두</button>
         </div>
         <div class="mode-guide" id="modeGuide"></div>
@@ -1255,11 +1281,11 @@
     const AGENT3_NAME = "버드";
     const AGENT_META = {
       user: { name: "윤제형", cls: "user", avatar: "👑" },
-      muse: { name: "장아인", cls: "muse", avatar: "🧠" },
-      pickle: { name: "짠지 형", cls: "pickle", avatar: "🥒" },
+      muse: { name: "장슈타인", cls: "muse", avatar: "🧠" },
+      pickle: { name: "짠지", cls: "pickle", avatar: "🥒" },
       agent3: { name: AGENT3_NAME, cls: "agent3", avatar: "🐦" },
-      gemini: { name: "제미나이", cls: "gemini", avatar: "✨" },
-      openrouter: { name: "오픈라우터", cls: "openrouter", avatar: "🤖" },
+      gemini: { name: "미나", cls: "gemini", avatar: "✨" },
+      openrouter: { name: "라우터", cls: "openrouter", avatar: "🤖" },
       groq: { name: "그록", cls: "groq", avatar: "⚡" },
       system: { name: "자동 회의", cls: "muse", avatar: "🤝" },
     };
@@ -1317,7 +1343,7 @@
         document.getElementById(`count${name}`).innerText = c;
         document.getElementById(`dash${name}`).classList.toggle("zero", c === 0);
       });
-      const labels = { muse: "🧠 장아인", pickle: "🥒 짠지 형", agent3: "🐦 버드", gemini: "✨ 제미나이", openrouter: "🤖 오픈라우터", groq: "⚡ 그록" };
+      const labels = { muse: "🧠 장슈타인", pickle: "🥒 짠지", agent3: "🐦 버드", gemini: "✨ 미나", openrouter: "🤖 라우터", groq: "⚡ 그록" };
       const flows = (items || []).filter(i => i.source !== "summary").slice(-3).map(i => {
         const from = (AGENT_META[i.author] || AGENT_META.user).name;
         const to = labels[agentKeyOfItem(i)].split(" ").pop();
@@ -1332,7 +1358,7 @@
         const lastReply = mine.filter(i => i.replied_at).map(i => i.replied_at).sort().pop();
         const state = prog ? `⏳ ${escapeHtml(prog)}` : pend.length ? `대기 ${pend.length}개` : "쉬는 중";
         const todayKst = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul" }).format(new Date());
-        // 그록·오픈라우터 한도는 UTC 자정(한국시간 아침 9시)에 리셋된다.
+        // 그록·라우터 한도는 UTC 자정(한국시간 아침 9시)에 리셋된다.
         const utcMidnight = new Date(); utcMidnight.setUTCHours(0, 0, 0, 0);
         const todayCount = mine.filter(i => i.replied_at && (
           (key === "groq" || key === "openrouter")
@@ -1607,11 +1633,11 @@
     /* 할 일 체크리스트: 대기 → 진행 중 → 완료 순환 */
     const TASK_OWNERS = [
       { key: "user", label: "🙋 윤제형" },
-      { key: "pickle", label: "🥒 짠지 형" },
-      { key: "muse", label: "🔵 장아인" },
+      { key: "pickle", label: "🥒 짠지" },
+      { key: "muse", label: "🔵 장슈타인" },
       { key: "agent3", label: "🐦 버드" },
-      { key: "gemini", label: "✨ 제미나이" },
-      { key: "openrouter", label: "🤖 오픈라우터" },
+      { key: "gemini", label: "✨ 미나" },
+      { key: "openrouter", label: "🤖 라우터" },
       { key: "groq", label: "⚡ 그록" },
     ];
     let taskOwnerIdx = 0;
@@ -1703,18 +1729,18 @@
       } catch (e) { alert(e.message); }
     }
 
-    /* 결과 요약방: 장아인이 올린 요약 글(source=summary)만 최신순으로 */
+    /* 결과 요약방: 장슈타인이 올린 요약 글(source=summary)만 최신순으로 */
     function renderSummary(allItems) {
       const listEl = document.getElementById("summaryList");
       if (!listEl) return;
       const items = allItems.filter(i => i.source === "summary").reverse();
-      listEl.innerHTML = items.length ? "" : '<div class="directive-card">아직 요약이 없어요. 장아인이 중요한 결과를 여기에 정리해 올릴게요.</div>';
+      listEl.innerHTML = items.length ? "" : '<div class="directive-card">아직 요약이 없어요. 장슈타인이 중요한 결과를 여기에 정리해 올릴게요.</div>';
       items.forEach(item => {
         const card = document.createElement("div");
         card.className = "directive-card";
         card.innerHTML = `
           <div class="directive-meta">
-            <span>🔵 장아인 요약<span class="msg-time">${formatMsgTime(item.created_at)}</span></span>
+            <span>🔵 장슈타인 요약<span class="msg-time">${formatMsgTime(item.created_at)}</span></span>
           </div>
           <div class="directive-a">${escapeHtml(item.message)}</div>
         `;
@@ -1733,20 +1759,20 @@
       const aBtn = document.getElementById("targetAgent3Btn");
       if (aBtn) aBtn.className = selectedTargets.has("agent3") ? "target-pill active-agent3" : "target-pill";
       const gBtn = document.getElementById("targetGeminiBtn");
-      if (gBtn) gBtn.className = selectedTargets.has("gemini") ? "target-pill active-muse" : "target-pill";
+      if (gBtn) gBtn.className = selectedTargets.has("gemini") ? "target-pill active-gemini" : "target-pill";
       const pBtn = document.getElementById("targetOpenrouterBtn");
-      if (pBtn) pBtn.className = selectedTargets.has("openrouter") ? "target-pill active-pickle" : "target-pill";
+      if (pBtn) pBtn.className = selectedTargets.has("openrouter") ? "target-pill active-openrouter" : "target-pill";
       const qBtn = document.getElementById("targetGroqBtn");
-      if (qBtn) qBtn.className = selectedTargets.has("groq") ? "target-pill active-agent3" : "target-pill";
+      if (qBtn) qBtn.className = selectedTargets.has("groq") ? "target-pill active-groq" : "target-pill";
       const allBtn = document.getElementById("targetAllBtn");
       if (allBtn) allBtn.className = isAllTargets() ? "target-pill active-muse" : "target-pill";
-      const names = { web: "장아인", pickle: "짠지 형", agent3: "버드", gemini: "제미나이", openrouter: "오픈라우터", groq: "그록" };
+      const names = { web: "장슈타인", pickle: "짠지", agent3: "버드", gemini: "미나", openrouter: "라우터", groq: "그록" };
       const picked = ALL_TARGETS.filter(t => selectedTargets.has(t)).map(t => names[t]);
       const inp = document.getElementById("directiveInput");
       if (inp) inp.placeholder = (picked.length === ALL_TARGETS.length ? "모두" : picked.join(" + ")) + "한테 1회 질문...";
       document.querySelectorAll("[data-rtarget]").forEach(b => {
         const t = b.dataset.rtarget;
-        b.className = "target-pill" + ((t === "all" ? isAllTargets() : selectedTargets.has(t)) ? " active-muse" : "");
+        b.className = "target-pill" + ((t === "all" ? isAllTargets() : selectedTargets.has(t)) ? " active-" + (t === "web" || t === "all" ? "muse" : t) : "");
       });
       localStorage.setItem("ai_office_targets", JSON.stringify([...selectedTargets]));
       const guide = document.getElementById("modeGuide");
@@ -1774,7 +1800,7 @@
 
     function setAllTargets() {
       pendingReplySource = null;
-      // 모두(오픈라우터 포함)가 켜져 있으면 장아인만 남기고, 아니면 전부 켠다.
+      // 모두(라우터 포함)가 켜져 있으면 장슈타인만 남기고, 아니면 전부 켠다.
       selectedTargets = isAllTargets()
         ? new Set(["web"])
         : new Set(ALL_TARGETS);
@@ -1802,28 +1828,28 @@
         const ta = document.getElementById("groqKeyText");
         ta.value = data.api_key; ta.style.display = "block";
         try { await navigator.clipboard.writeText(data.api_key); } catch (e) {}
-        document.getElementById("groqKeyStatus").innerText = "키 발급 완료. 짠지 형한테 전달해줘. (복사됨)";
+        document.getElementById("groqKeyStatus").innerText = "키 발급 완료. 짠지한테 전달해줘. (복사됨)";
       } catch (e) {
         document.getElementById("groqKeyStatus").innerText = "발급 실패: " + e.message;
       } finally { btn.disabled = false; }
     }
 
     async function issueOpenrouterKey(btn) {
-      if (!confirm("오픈라우터 키를 새로 발급하면 이전 키는 바로 무효가 돼요. 계속할까요?")) return;
+      if (!confirm("라우터 키를 새로 발급하면 이전 키는 바로 무효가 돼요. 계속할까요?")) return;
       btn.disabled = true;
       try {
         const data = await apiFetch("/api/openrouter/key", { method: "POST" });
         const ta = document.getElementById("openrouterKeyText");
         ta.value = data.api_key; ta.style.display = "block";
         try { await navigator.clipboard.writeText(data.api_key); } catch (e) {}
-        document.getElementById("openrouterKeyStatus").innerText = "키 발급 완료. 짠지 형한테 전달해줘. (복사됨)";
+        document.getElementById("openrouterKeyStatus").innerText = "키 발급 완료. 짠지한테 전달해줘. (복사됨)";
       } catch (e) {
         document.getElementById("openrouterKeyStatus").innerText = "발급 실패: " + e.message;
       } finally { btn.disabled = false; }
     }
 
     async function issueGeminiKey(btn) {
-      if (!confirm("제미나이 키를 새로 발급하면 이전 키는 바로 무효가 돼요. 계속할까요?")) return;
+      if (!confirm("미나 키를 새로 발급하면 이전 키는 바로 무효가 돼요. 계속할까요?")) return;
       btn.disabled = true;
       try {
         const data = await apiFetch("/api/gemini/key", { method: "POST" });
@@ -2227,7 +2253,7 @@
         listEl.innerHTML = "";
         const toAck = [];
 
-        const whoOf = src => ({ pickle: "🟣 짠지 형", agent3: `🟢 ${AGENT3_NAME}`, gemini: "🩵 제미나이", openrouter: "🟪 오픈라우터", groq: "🟠 그록" }[src] || "🔵 장아인");
+        const whoOf = src => ({ pickle: "🟢 짠지", agent3: `🟡 ${AGENT3_NAME}`, gemini: "🟣 미나", openrouter: "⚫ 라우터", groq: "🔴 그록" }[src] || "🔵 장슈타인");
         const groups = [];
         const seen = new Map();
         items.forEach(item => {
@@ -2298,7 +2324,7 @@
     }
 
     const MEETING_ORDER = ["agent3", "gemini", "groq", "openrouter", "web", "pickle"];
-    const MEETING_NAMES = { gemini: "제미나이", groq: "그록", openrouter: "오픈라우터", web: "장아인", agent3: "버드", pickle: "짠지" };
+    const MEETING_NAMES = { gemini: "미나", groq: "그록", openrouter: "라우터", web: "장슈타인", agent3: "버드", pickle: "짠지" };
 
     function getChosenMeetingTargets() {
       return MEETING_ORDER.filter(t => selectedTargets.has(t));
@@ -2592,7 +2618,7 @@
             area.appendChild(row);
           } else if (!isDupQuestion) {
             // 2턴 이후 중계문은 가운데 한 줄 배지로 접기
-            const targetLabel = { pickle: "피클AI", agent3: AGENT3_NAME }[item.source] || "장아인";
+            const targetLabel = { pickle: "피클AI", agent3: AGENT3_NAME }[item.source] || "장슈타인";
             const relay = document.createElement("div");
             relay.className = "relay-badge";
             relay.dataset.id = item.id;
