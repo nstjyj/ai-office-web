@@ -35,6 +35,8 @@
       --gemini-accent: #7C3AED;
       --openrouter-bg: #E5E7EB;
       --openrouter-accent: #111827;
+      --openrouter-selected-bg: #9AA3B2;
+      --openrouter-selected-text: #0B1220;
       --groq-bg: #FEE2E2;
       --groq-accent: #DC2626;
       --primary: #2563EB;
@@ -51,6 +53,7 @@
       --agent3-bg: #3A3412; --agent3-accent: #FDE047;
       --gemini-bg: #2C2342; --gemini-accent: #A78BFA;
       --openrouter-bg: #262B33; --openrouter-accent: #D1D5DB;
+      --openrouter-selected-bg: #4B5563; --openrouter-selected-text: #F9FAFB;
       --groq-bg: #3D1616; --groq-accent: #F87171;
       --primary: #3B82F6;
       color-scheme: dark;
@@ -276,7 +279,7 @@
     .filter-pill.active[data-filter="pickle"] { background: var(--pickle-bg); color: var(--pickle-accent); border-color: var(--pickle-accent); }
     .filter-pill.active[data-filter="agent3"] { background: var(--agent3-bg); color: var(--agent3-accent); border-color: var(--agent3-accent); }
     .filter-pill.active[data-filter="gemini"] { background: var(--gemini-bg); color: var(--gemini-accent); border-color: var(--gemini-accent); }
-    .filter-pill.active[data-filter="openrouter"] { background: var(--openrouter-bg); color: var(--openrouter-accent); border-color: var(--openrouter-accent); }
+    .filter-pill.active[data-filter="openrouter"] { background: var(--openrouter-selected-bg); color: var(--openrouter-selected-text); border-color: var(--openrouter-accent); box-shadow: inset 0 0 0 1px var(--openrouter-accent); }
     .filter-pill.active[data-filter="groq"] { background: var(--groq-bg); color: var(--groq-accent); border-color: var(--groq-accent); }
 
     .user-area {
@@ -400,9 +403,10 @@
     }
 
     .target-pill.active-openrouter {
-      background: var(--openrouter-bg);
+      background: var(--openrouter-selected-bg);
       border-color: var(--openrouter-accent);
-      color: var(--openrouter-accent);
+      color: var(--openrouter-selected-text);
+      box-shadow: inset 0 0 0 1px var(--openrouter-accent);
     }
 
     .target-pill.active-groq {
