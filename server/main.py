@@ -1544,7 +1544,7 @@ def _ask_direct(source: str, prompt: str, mode: Optional[str] = None, room: str 
                 "HTTP-Referer": "https://nstjyj.github.io/ai-office-web/",
                 "X-Title": "AI Office Relay",
             },
-            timeout=45,
+            timeout=100,
         )
         answer = str(data["choices"][0]["message"]["content"]).strip()
         if answer:
@@ -1603,10 +1603,10 @@ def _claim_direct(item_id: str) -> Optional[Dict[str, Any]]:
         if source not in DIRECT_WORKER_ENV or not _env(DIRECT_WORKER_ENV[source]):
             return None
         if item.get("direct_processing"):
-            # 서버 재시작 등으로 선점이 남으면 70초 뒤 다시 집을 수 있게 한다.
+            # 서버 재시작 등으로 선점이 남으면 120초(오픈라우터 100초 대기 포함) 뒤 다시 집을 수 있게 한다.
             try:
                 claimed_at = datetime.fromisoformat(str(item.get("progress_at") or ""))
-                if (datetime.now(timezone.utc) - claimed_at).total_seconds() < 70:
+                if (datetime.now(timezone.utc) - claimed_at).total_seconds() < 120:
                     return None
             except Exception:
                 return None
