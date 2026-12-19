@@ -115,7 +115,7 @@ Author = Literal["user", "muse", "pickle", "agent3", "gemini", "openrouter", "gr
 AGENT3_NAME = "버드"
 AGENT3_PUBLIC_URL = "https://ai-office-relay-rwd9.onrender.com"
 AGENT3_INVITE_TTL_SECONDS = 24 * 60 * 60  # 일회용 초대 링크 유효시간
-AGENT3_SESSION_TTL_SECONDS = 30 * 24 * 60 * 60  # 합류 후 수신함 세션 유효시간
+AGENT3_SESSION_TTL_SECONDS = 365 * 24 * 60 * 60  # 합류 후 수신함 세션 유효시간 (1년)
 
 _storage_lock = threading.RLock()
 _rate_lock = threading.Lock()
