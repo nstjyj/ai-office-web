@@ -343,6 +343,12 @@
     }
 
     fetchDashboard();
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") fetchDashboard();
+    });
+    setInterval(() => {
+      if (document.visibilityState === "visible") fetchDashboard();
+    }, 60000);
   </script>
 </body>
 </html>
