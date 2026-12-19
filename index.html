@@ -915,6 +915,58 @@
     .room-target-row .target-pill { padding:6px 4px; font-size:12px; }
       .filter-row::-webkit-scrollbar { display: none; }
 
+
+    /* 모바일 세로 화면 가독성/터치 (PC 2차 개편의 모바일판) */
+    @media (max-width: 899px) {
+      header { padding: 10px 12px; }
+      .brand { font-size: 16px; }
+      .logout-btn { min-height: 36px; padding: 6px 10px; font-size: 12px; }
+      #dashBar { padding: 8px 12px 10px; }
+      #dashHeadline { font-size: 18px; margin: 2px 0 8px; }
+      .dash-agents { gap: 6px; justify-content: space-between; }
+      .dash-agent { min-width: 44px; min-height: 44px; padding: 2px 0; }
+      .dash-agent .count-circle { width: 40px; height: 40px; }
+      .dash-toggle { min-height: 36px; padding: 6px 12px; }
+      .filter-row { padding: 8px 10px 2px; gap: 6px; }
+      .filter-pill { min-height: 38px; padding: 8px 14px; font-size: 13px; }
+      .tab-btn { min-height: 50px; padding: 12px 4px; font-size: 14px; }
+      .room-toolbar { padding: 8px 12px; font-size: 13px; }
+      .mini-btn { min-height: 38px; padding: 7px 12px; }
+      /* 결론 카드: 화면 덜 차지하게 컴팩트, 토글은 크게 */
+      #conclusionCard { margin: 8px 10px 0; padding: 8px 10px 9px; border-radius: 12px; }
+      .conclusion-top { gap: 6px; }
+      .conclusion-title { font-size: 12.5px; white-space: nowrap; }
+      .conclusion-next { font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .conclusion-toggle { min-height: 40px; padding: 8px 14px; font-size: 12.5px; flex-shrink: 0; }
+      .conclusion-body { margin-top: 4px; font-size: 13.5px; line-height: 1.5; }
+      .feed-area { padding: 14px 12px; gap: 16px; }
+      .msg-row { max-width: 92%; }
+      .ai-header { gap: 6px; margin-bottom: 5px; flex-wrap: wrap; }
+      .avatar { width: 27px; height: 27px; font-size: 13px; }
+      .sender-name { font-size: 13px; }
+      .msg-time { font-size: 11.5px; }
+      .status-badge { font-size: 11px; padding: 3px 8px; }
+      .meeting-badge { font-size: 11px; padding: 3px 7px; }
+      .bubble { padding: 12px 14px; border-radius: 17px; font-size: 15px; line-height: 1.62; }
+      .bubble.autopass { font-size: 13px; padding: 10px 12px; min-height: 42px; }
+      .bubble.folded { max-height: 300px; }
+      .fold-btn { min-height: 42px; margin-top: 6px; padding: 9px 18px; font-size: 13px; }
+      .share-btn { min-height: 38px; padding: 8px 14px; font-size: 12px; }
+      .relay-badge { font-size: 11.5px; padding: 6px 12px; }
+      .directive-wrap { padding: 14px 12px; gap: 12px; }
+      .directive-q { font-size: 15px; line-height: 1.55; }
+      .directive-a { font-size: 14.5px; line-height: 1.62; }
+      .target-pill { min-height: 46px; font-size: 13.5px; }
+      .composer-wrap { padding: 8px 10px calc(8px + env(safe-area-inset-bottom)); }
+      .mode-btn { min-height: 40px; padding: 8px 12px; font-size: 13px; }
+      .turn-pill { min-height: 38px; padding: 8px 13px; font-size: 12.5px; }
+      .target-toggle-btn { min-height: 40px; padding: 8px 13px; font-size: 13px; }
+      .room-target-row .target-pill { min-height: 44px; font-size: 13px; }
+      .input-row input, .directive-input-row input { padding: 12px; font-size: 16px; min-height: 50px; }
+      .send-btn { min-height: 50px; padding: 12px 18px; font-size: 14.5px; }
+      .attach-btn { min-width: 50px; min-height: 50px; padding: 12px; }
+    }
+
     /* PC 넓은 화면 가독성 (모바일 세로 UI는 그대로) */
     @media (min-width: 900px) {
       #appShell { max-width: 1140px; box-shadow: 0 0 32px rgba(15, 23, 42, 0.08); }
