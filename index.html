@@ -2913,12 +2913,12 @@
     }
     function openNoticeModal() {
       const bg = document.getElementById("noticeModalBg");
-      if (bg) bg.classList.add("open");
+      if (bg) bg.classList.add("show");
       loadNotices();
     }
     function closeNoticeModal() {
       const bg = document.getElementById("noticeModalBg");
-      if (bg) bg.classList.remove("open");
+      if (bg) bg.classList.remove("show");
     }
     async function addNotice() {
       const inp = document.getElementById("noticeNewInput");
