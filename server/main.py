@@ -539,28 +539,28 @@ DEFAULT_NOTICES = [
 ]
 
 
-def _load_notices(room: str = MAIN_ROOM) -> List[Dict[str, Any]]:
-    key = "notices" if room == MAIN_ROOM else f"notices:{room}"
+def _load_notices(room: str = "main") -> List[Dict[str, Any]]:
+    key = "notices" if room == "main" else f"notices:{room}"
     if _db_enabled():
         data = _kv_get(key)
     else:
         data = _read_json(_data_dir() / f"{key.replace(':', '_')}.json", None)
     if isinstance(data, list):
         return data
-    if room == MAIN_ROOM:
+    if room == "main":
         return list(DEFAULT_NOTICES)
     return []
 
 
-def _save_notices(notices: List[Dict[str, Any]], room: str = MAIN_ROOM) -> None:
-    key = "notices" if room == MAIN_ROOM else f"notices:{room}"
+def _save_notices(notices: List[Dict[str, Any]], room: str = "main") -> None:
+    key = "notices" if room == "main" else f"notices:{room}"
     if _db_enabled():
         _kv_set(key, notices)
     else:
         _atomic_write_json(_data_dir() / f"{key.replace(':', '_')}.json", notices)
 
 
-def _notices_prompt_block(room: str = MAIN_ROOM) -> str:
+def _notices_prompt_block(room: str = "main") -> str:
     notices = _load_notices(room)
     if not notices:
         return ""
