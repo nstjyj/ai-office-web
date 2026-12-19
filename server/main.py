@@ -3346,9 +3346,9 @@ class NoticeDeleteRequest(BaseModel):
 def get_notices(
     authorization: Optional[str] = Header(default=None),
     x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
-    agent3_cookie: Optional[str] = Cookie(default=None, alias=AGENT3_COOKIE_NAME),
+    agent3_session: Optional[str] = Cookie(default=None),
 ) -> Dict[str, Any]:
-    auth = require_auth(authorization, x_api_key, agent3_cookie)
+    auth = require_auth(authorization, x_api_key, agent3_session)
     room = auth["room"]
     return {"ok": True, "notices": _load_notices(room)}
 
