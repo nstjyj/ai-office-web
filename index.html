@@ -2884,15 +2884,19 @@
     let _cachedNotices = [];
     async function loadNotices() {
       try {
-        const res = await apiFetch("/api/notices");
-        const data = await res.json();
+        const data = await apiFetch("/api/notices");
         if (data && data.ok && Array.isArray(data.notices)) {
           _cachedNotices = data.notices;
           const badge = document.getElementById("noticeCountBadge");
           if (badge) badge.textContent = _cachedNotices.length ? `(${_cachedNotices.length})` : "";
           renderNoticeList();
         }
-      } catch (_) {}
+      } catch (e) {
+        const box = document.getElementById("noticeListBox");
+        if (box && !_cachedNotices.length) {
+          box.innerHTML = `<div style="font-size:12px;color:#DC2626;padding:12px 0;text-align:center">공지를 불러오지 못했어요: ${(e && e.message) || "오류"}</div>`;
+        }
+      }
     }
     function renderNoticeList() {
       const box = document.getElementById("noticeListBox");
@@ -2917,33 +2921,17 @@
     function openNoticeModal() {
       const bg = document.getElementById("noticeModalBg");
       if (bg) bg.classList.add("show");
+      if (_cachedNotices.length) renderNoticeList();
       loadNotices();
     }
     function closeNoticeModal() {
       const bg = document.getElementById("noticeModalBg");
       if (bg) bg.classList.remove("show");
     }
-    async function addNotice() {
-      const inp = document.getElementById("noticeNewInput");
-      const text = (inp && inp.value || "").trim();
-      if (!text) return;
-      try {
-        const res = await apiFetch("/api/notices", { method: "POST", body: JSON.stringify({ text }) });
-        const data = await res.json();
-        if (data && data.ok) {
-          if (inp) inp.value = "";
-          _cachedNotices = data.notices || [];
-          const badge = document.getElementById("noticeCountBadge");
-          if (badge) badge.textContent = _cachedNotices.length ? `(${_cachedNotices.length})` : "";
-          renderNoticeList();
-        }
-      } catch (_) { alert("공지 추가에 실패했어요."); }
-    }
     async function removeNotice(id) {
       if (!id) return;
       try {
-        const res = await apiFetch("/api/notices/delete", { method: "POST", body: JSON.stringify({ id }) });
-        const data = await res.json();
+        const data = await apiFetch("/api/notices/delete", { method: "POST", body: JSON.stringify({ id }) });
         if (data && data.ok) {
           _cachedNotices = data.notices || [];
           const badge = document.getElementById("noticeCountBadge");
