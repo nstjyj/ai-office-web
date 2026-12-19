@@ -1191,6 +1191,7 @@
         <span id="roomStatusText">연결됨</span>
         <div class="room-actions">
           <button class="mini-btn" id="noticeBtn" onclick="openNoticeModal()">📌 공지 <span id="noticeCountBadge"></span></button>
+          <button class="mini-btn" id="agent3InviteOpenBtn" onclick="openAgent3InviteModal()">🐦 버드 초대</button>
           <button class="mini-btn" id="shareSelectBtn" onclick="toggleShareSelect()">🔗 공유</button>
           <button class="mini-btn" onclick="clearRoomView()">정리</button>
           <button class="mini-btn" onclick="restoreRoomView()">되돌리기</button>
@@ -1289,6 +1290,24 @@
     </div>
   </div>
 
+  <div class="share-modal-bg" id="agent3InviteModalBg" onclick="if(event.target===this) closeAgent3InviteModal()">
+    <div class="share-modal" style="max-width:560px">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+        <div style="font-size:16px;font-weight:900">🐦 버드 전용 초대 링크</div>
+        <button class="mini-btn" onclick="closeAgent3InviteModal()">닫기</button>
+      </div>
+      <div class="invite-card">
+        <div style="font-size:12px;color:var(--text-sub);line-height:1.5">
+          구글 로그인 없이 버드 전용 수신함(<code>/agent3</code>)으로 바로 들어가는 <b>일회용</b> 링크예요. 버드가 한 번 들어가면 링크는 소진돼서 다른 사람은 못 들어와요.
+        </div>
+        <button class="send-btn" id="inviteBtn" onclick="issueAgent3Invite(this)">초대 링크 발급하고 안내문 복사</button>
+        <div id="inviteStatus" style="font-size:12px;color:var(--text-sub)"></div>
+        <textarea id="inviteText" style="display:none;min-height:130px;font-size:12px" readonly></textarea>
+        <button class="mini-btn" id="inviteCopyBtn" style="display:none" onclick="copyInviteText(this)">📋 안내문 다시 복사</button>
+      </div>
+    </div>
+  </div>
+
   <script>
     const cfg = window.AI_OFFICE_CONFIG || {};
     const BASE_URL = (cfg.RELAY_BASE_URL || "").replace(/\/+$/, "");
@@ -1296,9 +1315,9 @@
     /* 세 번째 비서 표시 이름. 이름이 정해지면 여기 한곳만 바꾸면 된다. */
     const AGENT3_NAME = "버드";
     const AGENT_META = {
-      user: { name: "윤제형", cls: "user", avatar: "👑" },
+      user: { name: "두력이형", cls: "user", avatar: "👑" },
       muse: { name: "장슈타인", cls: "muse", avatar: "🧠" },
-      pickle: { name: "짠지", cls: "pickle", avatar: "🥒" },
+      pickle: { name: "짠지형", cls: "pickle", avatar: "🥒" },
       agent3: { name: AGENT3_NAME, cls: "agent3", avatar: "🐦" },
       gemini: { name: "미나", cls: "gemini", avatar: "✨" },
       openrouter: { name: "라우터", cls: "openrouter", avatar: "🤖" },
@@ -2917,6 +2936,15 @@
         const nid = String(n.id || "").replace(/'/g,"");
         return `<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:var(--bg);font-size:13px;line-height:1.55"><div style="flex:1;word-break:keep-all"><span style="display:inline-block;min-width:22px;font-weight:800;color:#7C3AED">${idx + 1}.</span>${formatted}</div><button class="mini-btn" style="flex-shrink:0;padding:2px 7px;font-size:11px" onclick="removeNotice('${nid}')">삭제</button></div>`;
       }).join("");
+    }
+    function openAgent3InviteModal() {
+      const bg = document.getElementById("agent3InviteModalBg");
+      if (bg) bg.classList.add("show");
+      refreshAgent3InviteStatus();
+    }
+    function closeAgent3InviteModal() {
+      const bg = document.getElementById("agent3InviteModalBg");
+      if (bg) bg.classList.remove("show");
     }
     function openNoticeModal() {
       const bg = document.getElementById("noticeModalBg");
