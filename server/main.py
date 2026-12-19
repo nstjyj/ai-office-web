@@ -3442,3 +3442,426 @@ def _resume_pending_direct_on_startup() -> None:
                 _maybe_start_direct(iid)
     except Exception:
         pass
+
+
+# ---------------------------------------------------------------------------
+# 실시간 카드판 (MacroDroid 직통 수신 · 피클 사용량 0)
+# ---------------------------------------------------------------------------
+
+def _card_webhook_token(room: str = MAIN_ROOM) -> str:
+    base = (os.getenv("RELAY_SHARED_KEY") or os.getenv("GOOGLE_CLIENT_ID") or "ai-office").strip()
+    return hashlib.sha256(f"card-webhook:{room}:{base}".encode("utf-8")).hexdigest()[:24]
+
+
+def _default_card_dashboard() -> Dict[str, Any]:
+    return {
+        "updated_at": "2026-12-19 23:20",
+        "note": "KB 12/1~19 내역서 반영 · 삼성/우리/ALL point 확인분",
+        "gas_calc_default": 279290,
+        "recent_alerts": [],
+        "cards": [
+            {
+                "id": "kb-biz",
+                "name": "KB 비즈 티타늄 (7056)",
+                "theme": "theme-kb-biz",
+                "badge": "전월 80만 구간",
+                "spend_num": 673833,
+                "spend_suffix": "",
+                "benefit_num": 37645,
+                "benefit_unit": "P",
+                "benefit_sub": "온라인 2만P + 납부 1만P + 주유 5,835P + 배민 1,810P",
+                "metrics": [
+                    {
+                        "id": "kb-perf",
+                        "label": "12월 실적 인정 (목표 80만 · 1구간 40만)",
+                        "used_num": 67810,
+                        "limit_num": 800000,
+                        "unit": "원",
+                        "sub": "배민 18,100 + KT 27,740 + 동부왕도매 14,570 + 재래시장 4,500 + 꼭멤버십 2,900 (적립분·전기 제외)"
+                    },
+                    {
+                        "id": "kb-online",
+                        "label": "온라인 6대몰 15% (별도 월 2만P 한도)",
+                        "used_num": 242263,
+                        "limit_num": 133333,
+                        "unit": "원",
+                        "full": True,
+                        "sub": "12/1~2 G마켓 114,900(17,233P) + 12/16 롯데ON 127,363(잔여 2,767P) = 20,000P 달성"
+                    },
+                    {
+                        "id": "kb-mart",
+                        "label": "대형마트 · 하나로식자재 15% (별도 월 2만P)",
+                        "used_num": 0,
+                        "limit_num": 133333,
+                        "unit": "원",
+                        "sub": "온라인과 별도 한도! · 이마트·홈플러스·롯데마트·하나로식자재(건당 1만↑)"
+                    },
+                    {
+                        "id": "kb-oil",
+                        "label": "주유 리터당 120P (별도 월 30만 원 한도)",
+                        "used_num": 90340,
+                        "limit_num": 300000,
+                        "unit": "원",
+                        "sub": "12/3 우림주유소 36,400(2,351P) + 12/14 서현주유소 53,940(3,484P) · 잔여 209,660원"
+                    },
+                    {
+                        "id": "kb-tel",
+                        "label": "납부지원 10%: 통신·전기·4대보험 (월 1만P)",
+                        "used_num": 301160,
+                        "limit_num": 100000,
+                        "unit": "원",
+                        "full": True,
+                        "sub": "12/7 전기 101,720(10,000P 달성) + 전기 171,700 + 12/11 KT 27,740"
+                    },
+                    {
+                        "id": "kb-o2o",
+                        "label": "플러스 O2O · SK행복스토어 10% (별도 월 1만P)",
+                        "used_num": 18100,
+                        "limit_num": 100000,
+                        "unit": "원",
+                        "sub": "12/5 우아한형제들 18,100(1,810P) · 잔여 81,900원"
+                    },
+                    {
+                        "id": "kb-biz-sup",
+                        "label": "가맹점 운영지원 10% (별도 월 1만P)",
+                        "used_num": 0,
+                        "limit_num": 100000,
+                        "unit": "원",
+                        "sub": "정수기렌탈 자동납부 · 보안/용역 · 문구/사무용기기"
+                    }
+                ],
+                "autopay": [
+                    {"item": "통신 (SKT·SKB·KT 11일·프리텔레콤)", "when": "KT 27,740원 12/11 납부 (SKT·SKB 예정)"},
+                    {"item": "G마켓 꼭멤버십", "when": "월 2,900원 · 12/14 결제 (1일 변경 검토)"}
+                ]
+            },
+            {
+                "id": "samsung-biz",
+                "name": "삼성 BIZ iD SELECT (4769)",
+                "theme": "theme-samsung-biz",
+                "badge": "12~1월 유예 · 100만 구간",
+                "spend_num": 575534,
+                "spend_suffix": "",
+                "benefit_num": 25240,
+                "benefit_unit": "원",
+                "benefit_sub": "운영경비 5,240 + 가스·건보 20,000",
+                "hasGasCalc": True,
+                "metrics": [
+                    {
+                        "id": "ss-perf",
+                        "label": "전월 실적 100만 원 (12~1월 유예)",
+                        "used_num": 575534,
+                        "limit_num": 1000000,
+                        "unit": "원",
+                        "sub": "2월 혜택 받으려면 1월 100만 원 필요"
+                    },
+                    {
+                        "id": "ss-ops",
+                        "label": "운영경비 · 생활 3% (월 1만 원 한도)",
+                        "used_num": 174680,
+                        "limit_num": 333333,
+                        "unit": "원",
+                        "sub": "12/15 네이버 91,740 + 12/16 네이버 30,800 + 12/17 종이컵 19,800 + 12/18 치킨소금 32,340 (5,240원 할인)"
+                    },
+                    {
+                        "id": "ss-elec",
+                        "label": "전기요금 · 렌탈 · 방역 · 보안 3% (월 5만 원 한도)",
+                        "used_num": 0,
+                        "limit_num": 1666667,
+                        "unit": "원",
+                        "sub": "가스·4대보험과 별도 한도 · 2회선(3573·3564) 정기결제 이전 완료"
+                    },
+                    {
+                        "id": "ss-gas",
+                        "label": "가스 · 4대보험 5% (월 2만 원 한도)",
+                        "used_num": 400854,
+                        "limit_num": 400000,
+                        "unit": "원",
+                        "full": True,
+                        "sub": "예스코 279,290(13,964 할인) + 건보 121,564(6,036 할인) 한도 달성"
+                    }
+                ],
+                "autopay": [
+                    {"item": "전기요금 2회선 (3573·3564)", "when": "정기결제 이전 완료 (다음 달부터 삼성 출금)"},
+                    {"item": "예스코 도시가스 (101-736-8904)", "when": "인출일 매월 20일 · 12/21 09:30 자동납부 재신청"}
+                ]
+            },
+            {
+                "id": "woori-super",
+                "name": "우리 카정슈 (0208)",
+                "theme": "theme-woori-super",
+                "badge": "무실적 2%",
+                "spend_num": 270628,
+                "spend_suffix": "",
+                "benefit_num": 5412,
+                "benefit_unit": "원",
+                "benefit_sub": "누적 270,628원 × 2%",
+                "metrics": [
+                    {
+                        "id": "wr-dom",
+                        "label": "국내 전 가맹점 2% (월 10만 원 한도)",
+                        "used_num": 270628,
+                        "limit_num": 5000000,
+                        "unit": "원",
+                        "sub": "12/15 디멤버스 11,000 + 12/16 디티피아 83,100 + 12/18 차검사 27,000 등 (약 5,412원 할인)"
+                    },
+                    {
+                        "id": "wr-tr",
+                        "label": "후불교통 · 택시 2%",
+                        "used_num": 0,
+                        "limit_num": 5000000,
+                        "unit": "원",
+                        "sub": "시외·고속버스·선불충전 제외"
+                    },
+                    {
+                        "id": "wr-won",
+                        "label": "연회비 3만 원 캐시백 (우리WON페이)",
+                        "used_num": 0,
+                        "limit_num": 50000,
+                        "unit": "원",
+                        "tone": "warn",
+                        "sub": "1/31까지 우리WON페이 앱카드·NFC·QR 합산 5만 원 필요 (디티피아·차검사 확인)"
+                    }
+                ],
+                "autopay": [
+                    {"item": "네이버플러스 멤버십", "when": "매월 정기결제 (이전 완료)"}
+                ]
+            },
+            {
+                "id": "kb-all",
+                "name": "KB ALL point (0055)",
+                "theme": "theme-kb-all",
+                "badge": "세금 전용 · 무실적",
+                "spend_num": 420638,
+                "spend_suffix": "",
+                "benefit_num": 1682,
+                "benefit_unit": "원",
+                "benefit_sub": "건보 420,638원 × 순수 0.4%",
+                "metrics": [
+                    {
+                        "id": "ka-ins",
+                        "label": "4대보험 1.2% (수수료 0.8% 제외 순수 +0.4%)",
+                        "used_num": 420638,
+                        "limit_num": 420638,
+                        "unit": "원",
+                        "full": True,
+                        "sub": "12/19 건보 420,638원 (적립 5,047P - 수수료 3,365원 = 순수 +1,682원)"
+                    },
+                    {
+                        "id": "ka-tax",
+                        "label": "주말 · 공휴일 국세 1.2% (일시불)",
+                        "used_num": 0,
+                        "limit_num": 0,
+                        "unit": "원",
+                        "sub": "지방세 제외 · 부가세/종소세 주말 결제용 (무제한)"
+                    }
+                ],
+                "autopay": [
+                    {"item": "자동납부 없음", "when": "세금·4대보험 수동 분할 결제용"}
+                ]
+            }
+        ]
+    }
+
+
+def _load_card_dashboard(room: str = MAIN_ROOM) -> Dict[str, Any]:
+    key = "card_dashboard" if room == MAIN_ROOM else f"card_dashboard:{room}"
+    val = _kv_get(key) if _db_enabled() else None
+    if isinstance(val, dict) and isinstance(val.get("cards"), list):
+        return val
+    return _default_card_dashboard()
+
+
+def _save_card_dashboard(data: Dict[str, Any], room: str = MAIN_ROOM) -> None:
+    key = "card_dashboard" if room == MAIN_ROOM else f"card_dashboard:{room}"
+    if _db_enabled():
+        _kv_set(key, data)
+    else:
+        _atomic_write_json(_data_dir() / f"{key.replace(':', '_')}.json", data)
+
+
+class CardAlertRequest(BaseModel):
+    app: str = ""
+    text: str = ""
+    token: str = ""
+
+
+def _parse_amount(text: str) -> int:
+    m = re.search(r"([0-9][0-9,]{1,12})\s*원", text)
+    if not m:
+        return 0
+    return int(m.group(1).replace(",", ""))
+
+
+def _apply_card_alert(dash: Dict[str, Any], app: str, text: str) -> Dict[str, Any]:
+    raw = (text or "").strip()
+    app_l = (app or "").lower()
+    amt = _parse_amount(raw)
+    if amt <= 0:
+        return {"matched": False, "reason": "금액 없음"}
+
+    card_id = None
+    if "우리" in app_l or "0208" in raw:
+        card_id = "woori-super"
+    elif "monimo" in app_l or "삼성" in raw or "4769" in raw:
+        card_id = "samsung-biz"
+    elif "kb" in app_l or "국민" in raw or "0055" in raw or "7056" in raw:
+        card_id = "kb-all" if "0055" in raw else "kb-biz"
+
+    if not card_id:
+        return {"matched": False, "reason": "대상 카드 아님"}
+
+    now_kst = _kst_now_text()
+    recent = dash.get("recent_alerts") or []
+    now_ts = int(time.time())
+    for r in recent[:8]:
+        if r.get("card_id") == card_id and r.get("amount") == amt and (now_ts - int(r.get("ts") or 0)) < 300:
+            return {"matched": True, "dedup": True, "card_id": card_id, "amount": amt}
+
+    is_discount_only = "할인내역 안내" in raw and "결제금액" in raw
+    target_card = next((c for c in dash.get("cards", []) if c.get("id") == card_id), None)
+    if not target_card:
+        return {"matched": False, "reason": "카드 정의 없음"}
+
+    if not is_discount_only:
+        target_card["spend_num"] = int(target_card.get("spend_num") or 0) + amt
+
+    if card_id == "woori-super":
+        m_acc = re.search(r"누적[:\s]*([0-9,]+)\s*원", raw)
+        if m_acc:
+            target_card["spend_num"] = int(m_acc.group(1).replace(",", ""))
+        dom = next((m for m in target_card.get("metrics", []) if m.get("id") == "wr-dom"), None)
+        if dom:
+            dom["used_num"] = target_card["spend_num"]
+        target_card["benefit_num"] = int(target_card["spend_num"] * 0.02)
+
+    elif card_id == "samsung-biz":
+        if not is_discount_only:
+            perf = next((m for m in target_card.get("metrics", []) if m.get("id") == "ss-perf"), None)
+            if perf:
+                perf["used_num"] = int(perf.get("used_num") or 0) + amt
+            if any(k in raw for k in ("예스코", "도시가스", "건강보험", "국민연금", "고용보험", "산재보험", "4대")):
+                gas = next((m for m in target_card.get("metrics", []) if m.get("id") == "ss-gas"), None)
+                if gas:
+                    prev_used = int(gas.get("used_num") or 0)
+                    gas["used_num"] = prev_used + amt
+                    add_ben = max(0, min(20000, int(gas["used_num"] * 0.05)) - min(20000, int(prev_used * 0.05)))
+                    target_card["benefit_num"] = int(target_card.get("benefit_num") or 0) + add_ben
+            elif any(k in raw for k in ("한국전력", "전기", "렌탈", "코웨이", "세스코", "에스원")):
+                el = next((m for m in target_card.get("metrics", []) if m.get("id") == "ss-elec"), None)
+                if el:
+                    prev_used = int(el.get("used_num") or 0)
+                    el["used_num"] = prev_used + amt
+                    add_ben = max(0, min(50000, int(el["used_num"] * 0.03)) - min(50000, int(prev_used * 0.03)))
+                    target_card["benefit_num"] = int(target_card.get("benefit_num") or 0) + add_ben
+            elif any(k in raw for k in ("네이버", "쿠팡", "G마켓", "지마켓", "옥션", "11번가", "SSG", "컬리", "다이소", "주유", "GS", "SK", "편의점", "CU", "GS25", "세븐", "음식", "식당", "카페")):
+                ops = next((m for m in target_card.get("metrics", []) if m.get("id") == "ss-ops"), None)
+                if ops:
+                    prev_used = int(ops.get("used_num") or 0)
+                    ops["used_num"] = prev_used + amt
+                    add_ben = max(0, min(10000, int(ops["used_num"] * 0.03)) - min(10000, int(prev_used * 0.03)))
+                    target_card["benefit_num"] = int(target_card.get("benefit_num") or 0) + add_ben
+
+    elif card_id == "kb-biz":
+        is_online = any(k in raw for k in ("G마켓", "지마켓", "옥션", "11번가", "SSG", "롯데ON", "롯데온", "신세계", "롯데쇼핑"))
+        is_mart = any(k in raw for k in ("이마트", "홈플러스", "롯데마트", "하나로"))
+        is_oil = any(k in raw for k in ("주유", "SK에너지", "GS칼텍스"))
+        if is_online and amt >= 10000:
+            m = next((x for x in target_card.get("metrics", []) if x.get("id") == "kb-online"), None)
+            if m:
+                prev_u = int(m.get("used_num") or 0)
+                m["used_num"] = prev_u + amt
+                add_ben = max(0, min(20000, int(m["used_num"] * 0.15)) - min(20000, int(prev_u * 0.15)))
+                target_card["benefit_num"] = int(target_card.get("benefit_num") or 0) + add_ben
+        elif is_mart and amt >= 10000:
+            m = next((x for x in target_card.get("metrics", []) if x.get("id") == "kb-mart"), None)
+            if m:
+                prev_u = int(m.get("used_num") or 0)
+                m["used_num"] = prev_u + amt
+                add_ben = max(0, min(20000, int(m["used_num"] * 0.15)) - min(20000, int(prev_u * 0.15)))
+                target_card["benefit_num"] = int(target_card.get("benefit_num") or 0) + add_ben
+        elif is_oil and amt >= 10000:
+            m = next((x for x in target_card.get("metrics", []) if x.get("id") == "kb-oil"), None)
+            if m:
+                m["used_num"] = int(m.get("used_num") or 0) + amt
+        else:
+            perf = next((x for x in target_card.get("metrics", []) if x.get("id") == "kb-perf"), None)
+            if perf:
+                perf["used_num"] = int(perf.get("used_num") or 0) + amt
+
+    elif card_id == "kb-all":
+        if any(k in raw for k in ("건강보험", "국민연금", "고용보험", "산재보험", "4대")):
+            m = next((x for x in target_card.get("metrics", []) if x.get("id") == "ka-ins"), None)
+            if m:
+                m["used_num"] = int(m.get("used_num") or 0) + amt
+                m["limit_num"] = m["used_num"]
+            target_card["benefit_num"] = int(target_card.get("benefit_num") or 0) + int(amt * 0.004)
+        else:
+            m = next((x for x in target_card.get("metrics", []) if x.get("id") == "ka-tax"), None)
+            if m:
+                m["used_num"] = int(m.get("used_num") or 0) + amt
+            target_card["benefit_num"] = int(target_card.get("benefit_num") or 0) + int(amt * 0.012)
+
+    dash["updated_at"] = now_kst
+    recent.insert(0, {
+        "ts": now_ts,
+        "time": now_kst,
+        "card_id": card_id,
+        "card_name": target_card.get("name"),
+        "amount": amt,
+        "text": raw[:140],
+        "discount_only": is_discount_only,
+    })
+    dash["recent_alerts"] = recent[:20]
+    return {"matched": True, "card_id": card_id, "amount": amt, "updated_at": now_kst}
+
+
+@app.get("/api/cards/dashboard")
+def get_card_dashboard(
+    authorization: Optional[str] = Header(default=None),
+    x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
+) -> Dict[str, Any]:
+    auth = require_auth(authorization, x_api_key)
+    room = auth.get("room", MAIN_ROOM)
+    dash = _load_card_dashboard(room)
+    return {"ok": True, "dashboard": dash, "webhook_token": _card_webhook_token(room)}
+
+
+@app.post("/api/cards/dashboard")
+def set_card_dashboard(
+    body: Dict[str, Any],
+    authorization: Optional[str] = Header(default=None),
+    x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
+) -> Dict[str, Any]:
+    auth = require_auth(authorization, x_api_key)
+    if auth["type"] == "api_key" and auth.get("agent") not in ("pickle", "muse"):
+        raise HTTPException(status_code=403, detail="권한이 없습니다.")
+    room = auth.get("room", MAIN_ROOM)
+    if not isinstance(body.get("cards"), list):
+        raise HTTPException(status_code=400, detail="cards 배열이 필요합니다.")
+    with _storage_lock:
+        _save_card_dashboard(body, room)
+    return {"ok": True, "dashboard": body}
+
+
+@app.post("/api/cards/alert")
+def receive_card_alert(
+    req: CardAlertRequest,
+    x_card_token: Optional[str] = Header(default=None, alias="X-Card-Token"),
+    x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
+) -> Dict[str, Any]:
+    room = MAIN_ROOM
+    expected = _card_webhook_token(room)
+    tok = (x_card_token or req.token or "").strip()
+    if x_api_key:
+        auth = require_auth(None, x_api_key)
+        room = auth.get("room", MAIN_ROOM)
+    elif not tok or not hmac.compare_digest(tok, expected):
+        raise HTTPException(status_code=401, detail="유효하지 않은 카드 웹훅 토큰입니다.")
+
+    with _storage_lock:
+        dash = _load_card_dashboard(room)
+        res = _apply_card_alert(dash, req.app, req.text)
+        if res.get("matched") and not res.get("dedup"):
+            _save_card_dashboard(dash, room)
+    return {"ok": True, **res}
