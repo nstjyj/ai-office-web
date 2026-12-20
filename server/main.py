@@ -2785,6 +2785,42 @@ async def signal(
     return {"has_pending": bool(pending), "count": len(pending), "sources": sources}
 
 
+def _muse_signal_token(room: str = MAIN_ROOM) -> str:
+    base = (os.getenv("RELAY_SHARED_KEY") or os.getenv("GOOGLE_CLIENT_ID") or "ai-office").strip()
+    return hashlib.sha256(f"muse-signal:{room}:{base}".encode("utf-8")).hexdigest()[:24]
+
+
+@app.get("/api/muse-chat/signal-token")
+async def muse_signal_token(
+    authorization: Optional[str] = Header(default=None),
+    x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
+    agent3_session: Optional[str] = Cookie(default=None),
+) -> Dict[str, Any]:
+    auth = require_auth(authorization, x_api_key, agent3_session)
+    room = auth.get("room", MAIN_ROOM)
+    tok = _muse_signal_token(room)
+    return {"ok": True, "token": tok, "signal_url": f"/api/muse-chat/signal/{tok}?source=agent-room"}
+
+
+@app.get("/api/muse-chat/signal/{token}")
+async def public_signal_by_token(
+    token: str,
+    source: Optional[Source] = Query(default="agent-room"),
+) -> Dict[str, Any]:
+    expected = _muse_signal_token(MAIN_ROOM)
+    if not token or not hmac.compare_digest(token.strip(), expected):
+        raise HTTPException(status_code=403, detail="Invalid signal token")
+    with _storage_lock:
+        pending = [
+            item for item in _load_items()
+            if item.get("status") == "pending"
+            and _item_room(item) == MAIN_ROOM
+            and not item.get("direct_processing")
+            and (not source or item.get("source") == source)
+        ]
+    return {"has_pending": bool(pending), "count": len(pending)}
+
+
 @app.get("/api/muse-chat/pending")
 async def pending_items(
     source: Optional[Source] = Query(default=None),
