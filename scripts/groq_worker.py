@@ -6,7 +6,7 @@ import json, os, subprocess, time, urllib.error, urllib.request
 BASE = os.environ.get("RELAY_BASE_URL", "https://ai-office-relay-rwd9.onrender.com").rstrip("/")
 RELAY_KEY = os.environ["RELAY_GROQ_KEY"]
 API_KEY = os.environ["GROQ_API_KEY"]
-MODELS = [os.environ.get("GROQ_MODEL", "openai/gpt-oss-120b"), "qwen/qwen3.8-27b", "openai/gpt-oss-20b"]
+MODELS = [os.environ.get("GROQ_MODEL", "openai/gpt-oss-120b"), "openai/gpt-oss-20b"]
 
 SECURITY_RULES = (
     "[비서실 공통 보안 규칙] "

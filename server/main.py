@@ -1386,7 +1386,7 @@ DIRECT_WORKER_ENV = {
 }
 DIRECT_WORKER_MODELS = {
     "gemini": ["gemini-flash-latest", "gemini-flash-lite-latest"],
-    "groq": ["openai/gpt-oss-120b", "qwen/qwen3.8-27b", "openai/gpt-oss-20b"],
+    "groq": ["openai/gpt-oss-120b", "openai/gpt-oss-20b"],
     # 한국어·보안 우선(중국 모델 제외, 미국계 4종만 사용): Google Gemma 2종 → NVIDIA Nemotron 2종
     "openrouter": [
         "google/gemma-4-31b-it:free",
