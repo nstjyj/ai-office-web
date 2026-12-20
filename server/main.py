@@ -2805,20 +2805,23 @@ async def muse_signal_token(
 @app.get("/api/muse-chat/signal/{token}")
 async def public_signal_by_token(
     token: str,
-    source: Optional[Source] = Query(default="agent-room"),
+    source: Optional[str] = Query(default="agent-room"),
 ) -> Dict[str, Any]:
     expected = _muse_signal_token(MAIN_ROOM)
     if not token or not hmac.compare_digest(token.strip(), expected):
         raise HTTPException(status_code=403, detail="Invalid signal token")
+    wanted = {s.strip() for s in (source or "").split(",") if s.strip()}
     with _storage_lock:
         pending = [
             item for item in _load_items()
             if item.get("status") == "pending"
             and _item_room(item) == MAIN_ROOM
             and not item.get("direct_processing")
-            and (not source or item.get("source") == source)
+            and (not wanted or item.get("source") in wanted)
         ]
-    return {"has_pending": bool(pending), "count": len(pending)}
+    latest = max(pending, key=lambda x: str(x.get("created_at") or ""), default=None) if pending else None
+    latest_id = str(latest.get("id") or "")[:12] if latest else None
+    return {"has_pending": bool(pending), "count": len(pending), "latest_id": latest_id}
 
 
 @app.get("/api/muse-chat/pending")
