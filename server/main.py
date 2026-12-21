@@ -3698,6 +3698,39 @@ def _default_card_dashboard() -> Dict[str, Any]:
                 "autopay": [
                     {"item": "자동납부 없음", "when": "세금·4대보험 수동 분할 결제용"}
                 ]
+            },
+            {
+                "id": "toss-check",
+                "name": "토스뱅크 체크",
+                "theme": "theme-toss-check",
+                "badge": "무실적 · 오프라인 캐시백",
+                "spend_num": 0,
+                "spend_suffix": "",
+                "benefit_num": 0,
+                "benefit_unit": "원",
+                "benefit_sub": "대중교통 10회(최대 1,000원) · 6개 영역 100~500원",
+                "public_note": "무실적 오프라인(~27.1.20): 교통 100원(월10회·택시제외) / 6개영역(GS25·CU·메가·스타벅스·다이소·이마트·CGV 등) 3천~1만 미만 100원·1만↑ 500원. 💡손익분기: 3,000~3,300원 / 10,000~16,600원(삼성BIZ 3% 대비) / ~25,000원(카정슈 2% 대비) 이하일 때 토스 승!",
+                "metrics": [
+                    {
+                        "id": "toss-transit",
+                        "label": "대중교통 100원 캐시백 (1일 1회 · 월 10회)",
+                        "used_num": 0,
+                        "limit_num": 10,
+                        "unit": "회",
+                        "sub": "시내·광역·마을버스, 지하철 (택시·시외/고속 제외 · 10회 채우면 1,000원)"
+                    },
+                    {
+                        "id": "toss-offline",
+                        "label": "오프라인 6개 영역 캐시백 (편의점·카페·다이소·영화)",
+                        "used_num": 0,
+                        "limit_num": 60,
+                        "unit": "회",
+                        "sub": "GS25·CU·메가·다이소·이마트·CGV 등 (일 1회 · 3,000~3,300원 및 10,000~16,600원[BIZ] / ~25,000원[카정슈] 구간 최적)"
+                    }
+                ],
+                "autopay": [
+                    {"item": "토스뱅크 통장 즉시 출금", "when": "대중교통·오프라인 결제 시 자동 출금 (실적 조건 없음)"}
+                ]
             }
         ]
     }
@@ -3707,8 +3740,19 @@ def _load_card_dashboard(room: str = MAIN_ROOM) -> Dict[str, Any]:
     key = "card_dashboard" if room == MAIN_ROOM else f"card_dashboard:{room}"
     val = _kv_get(key) if _db_enabled() else None
     if isinstance(val, dict) and isinstance(val.get("cards"), list):
+        # 기존 DB 대시보드에 토스뱅크 체크 카드가 없으면 기존 4종 데이터는 그대로 두고 맨 뒤에 병합
+        if not any(isinstance(c, dict) and c.get("id") == "toss-check" for c in val["cards"]):
+            default_toss = next(
+                (c for c in _default_card_dashboard()["cards"] if c.get("id") == "toss-check"),
+                None,
+            )
+            if default_toss is not None:
+                val["cards"].append(default_toss)
+        _refresh_toss_subs(val)
         return val
-    return _default_card_dashboard()
+    dash = _default_card_dashboard()
+    _refresh_toss_subs(dash)
+    return dash
 
 
 def _save_card_dashboard(data: Dict[str, Any], room: str = MAIN_ROOM) -> None:
@@ -3741,10 +3785,12 @@ _CARD_PROMO_KEYWORDS = (
     "광고", "쿠폰", "이벤트", "당첨", "응모", "증정", "경품",
     "캐시백", "리워드", "무료", "혜택", "초대",
 )
+# 계좌 이체·송금 알림을 카드 결제로 오인하지 않기 위한 키워드
+_CARD_TRANSFER_KEYWORDS = ("이체", "송금", "입금", "받았어요", "보냈어요")
 
 
 def _is_card_payment_notice(raw: str) -> bool:
-    """카드 승인·결제·취소 알림인지 판별한다. 광고·이벤트 푸시는 False."""
+    """카드 승인·결제·취소 알림인지 판별한다. 광고·이벤트 푸시·계좌이체는 False."""
     if "(광고)" in raw or "[광고]" in raw or "수신거부" in raw:
         return False
     has_strong = any(k in raw for k in _CARD_PAYMENT_STRONG_KEYWORDS)
@@ -3753,7 +3799,103 @@ def _is_card_payment_notice(raw: str) -> bool:
     # 핵심 결제 키워드 없이 홍보 문구만 있는 경우 차단
     if any(k in raw for k in _CARD_PROMO_KEYWORDS) and not has_strong:
         return False
+    # 토스뱅크 통장 계좌 이체·송금·입금 알림은 카드 결제가 아니므로 제외
+    if any(k in raw for k in _CARD_TRANSFER_KEYWORDS) and not has_strong:
+        return False
     return True
+
+
+# 토스뱅크 체크(스위치 캐시백) 알림 분류
+_TOSS_TRANSIT_KEYWORDS = ("ezl", "지하철", "버스", "교통", "티머니", "캐시비")
+_TOSS_TRANSIT_EXCLUDE = ("택시", "시외", "고속")
+_TOSS_PAY_HINTS = _TOSS_TRANSIT_KEYWORDS + (
+    "체크카드", "결제", "승인",
+    "gs25", "cu", "다이소", "스타벅스", "메가", "컴포즈", "빽다방",
+    "이마트", "롯데마트", "cgv", "메가박스", "롯데시네마",
+)
+_TOSS_AREA_RULES = (
+    ("영화관", ("cgv", "메가박스", "롯데시네마", "영화관")),
+    ("편의점", ("gs25", "cu", "편의점", "세븐일레븐", "이마트24")),
+    ("음식·음료", ("스타벅스", "투썸", "메가커피", "메가mgc", "메가", "컴포즈", "빽다방", "맥도날드", "버거킹", "롯데리아", "샐러디", "카페")),
+    ("마트·백화점", ("다이소", "이마트", "gs더프레시", "롯데마트", "롯데백화점", "신세계", "현대백화점")),
+    ("서점", ("교보문고", "영풍문고", "알라딘")),
+    ("즉석사진", ("포토이즘", "포토그레이", "모노맨션", "하루필름", "포토시그니처", "인생네컷", "돈룩업")),
+)
+_TOSS_SIMPLE_PAY_KEYWORDS = ("간편결제", "네이버페이", "카카오페이", "삼성페이", "애플페이", "토스페이")
+_TOSS_TRANSIT_SUB = "시내·광역·마을버스, 지하철 (택시·시외/고속 제외 · 10회 채우면 1,000원)"
+_TOSS_OFFLINE_SUB = "GS25·CU·메가·다이소·이마트·CGV 등 (일 1회 · 3,000~3,300원 및 10,000~16,600원[BIZ] / ~25,000원[카정슈] 구간 최적)"
+_TOSS_OFFLINE_AREA_NAMES = ("편의점", "음식·음료", "마트·백화점", "영화관", "서점", "즉석사진")
+
+
+def _kst_date_key(ts: int) -> str:
+    return (datetime.fromtimestamp(int(ts), timezone.utc) + timedelta(hours=9)).strftime("%Y-%m-%d")
+
+
+def _toss_month_usage(dash: Dict[str, Any]) -> tuple[Dict[str, int], set]:
+    """토스 체크 최근 알림에서 이번 달 영역별 캐시백 횟수와 오늘 캐시백 받은 영역을 집계한다."""
+    now_dt = datetime.now(timezone.utc) + timedelta(hours=9)
+    today_key = now_dt.strftime("%Y-%m-%d")
+    month_key = now_dt.strftime("%Y-%m")
+    counts: Dict[str, int] = {}
+    today_done = set()
+    for r in dash.get("recent_alerts") or []:
+        if r.get("card_id") != "toss-check":
+            continue
+        area = r.get("toss_area")
+        cb = int(r.get("toss_cashback") or 0)
+        ts = r.get("ts")
+        if not area or cb <= 0 or ts is None:
+            continue
+        day = _kst_date_key(int(ts))
+        if not day.startswith(month_key):
+            continue
+        counts[area] = counts.get(area, 0) + 1
+        if day == today_key:
+            today_done.add(area)
+    return counts, today_done
+
+
+def _refresh_toss_subs(dash: Dict[str, Any]) -> None:
+    """토스뱅크 체크 한도(1일 1회·월 10회/영역)와 오늘 사용 가능 여부를 sub에 반영한다."""
+    card = next(
+        (c for c in (dash.get("cards") or []) if isinstance(c, dict) and c.get("id") == "toss-check"),
+        None,
+    )
+    if not card:
+        return
+    now_dt = datetime.now(timezone.utc) + timedelta(hours=9)
+    today_label = now_dt.strftime("%m/%d")
+    counts, today_done = _toss_month_usage(dash)
+
+    m_transit = next((m for m in card.get("metrics", []) if m.get("id") == "toss-transit"), None)
+    if m_transit:
+        transit_count = min(10, counts.get("transit", 0))
+        m_transit["used_num"] = transit_count
+        m_transit["limit_num"] = 10
+        m_transit["unit"] = "회"
+        if transit_count >= 10:
+            status = f"이번 달 10회 한도 달성 ({today_label})"
+        elif "transit" in today_done:
+            status = f"오늘({today_label}) 사용 완료 · 1일 1회 제한"
+        else:
+            status = f"오늘({today_label}) 캐시백 가능 · 1일 1회"
+        m_transit["sub"] = f"{_TOSS_TRANSIT_SUB} · {status}"
+
+    m_offline = next((m for m in card.get("metrics", []) if m.get("id") == "toss-offline"), None)
+    if m_offline:
+        offline_total = sum(v for k, v in counts.items() if k != "transit")
+        m_offline["used_num"] = min(60, offline_total)
+        m_offline["limit_num"] = 60
+        m_offline["unit"] = "회"
+        parts = []
+        for area in _TOSS_OFFLINE_AREA_NAMES:
+            cnt = counts.get(area, 0)
+            if cnt <= 0:
+                continue
+            mark = "(오늘✓)" if area in today_done else ""
+            parts.append(f"{area} {cnt}/10회{mark}")
+        summary = " · ".join(parts) if parts else "이번 달 사용 0회"
+        m_offline["sub"] = f"{_TOSS_OFFLINE_SUB} · {summary}"
 
 
 def _apply_card_alert(dash: Dict[str, Any], app: str, text: str) -> Dict[str, Any]:
@@ -3765,8 +3907,11 @@ def _apply_card_alert(dash: Dict[str, Any], app: str, text: str) -> Dict[str, An
     if not _is_card_payment_notice(raw):
         return {"matched": False, "reason": "결제·승인 알림 아님"}
 
+    raw_l = raw.lower()
     card_id = None
-    if any(k in app_l for k in ("우리", "woori")) or "0208" in raw or "0208" in app_l:
+    if ("toss" in app_l or "토스" in app_l or "토스뱅크" in raw) and any(k in raw_l for k in _TOSS_PAY_HINTS):
+        card_id = "toss-check"
+    elif any(k in app_l for k in ("우리", "woori")) or "0208" in raw or "0208" in app_l:
         card_id = "woori-super"
     elif any(k in app_l for k in ("monimo", "samsung", "smcard", "삼성")) or "삼성" in raw or "4769" in raw:
         card_id = "samsung-biz"
@@ -3790,6 +3935,9 @@ def _apply_card_alert(dash: Dict[str, Any], app: str, text: str) -> Dict[str, An
 
     if not is_discount_only:
         target_card["spend_num"] = int(target_card.get("spend_num") or 0) + amt
+
+    toss_area = None
+    toss_cashback = 0
 
     if card_id == "woori-super":
         m_acc = re.search(r"누적[:\s]*([0-9,]+)\s*원", raw)
@@ -3867,8 +4015,58 @@ def _apply_card_alert(dash: Dict[str, Any], app: str, text: str) -> Dict[str, An
                 m["used_num"] = int(m.get("used_num") or 0) + amt
             target_card["benefit_num"] = int(target_card.get("benefit_num") or 0) + int(amt * 0.012)
 
+    elif card_id == "toss-check":
+        m_transit = next((m for m in target_card.get("metrics", []) if m.get("id") == "toss-transit"), None)
+        m_offline = next((m for m in target_card.get("metrics", []) if m.get("id") == "toss-offline"), None)
+
+        is_transit = any(k in raw_l for k in _TOSS_TRANSIT_KEYWORDS)
+        if is_transit and not any(k in raw_l for k in _TOSS_TRANSIT_EXCLUDE):
+            toss_area = "transit"
+        elif not is_transit:
+            toss_area = next(
+                (name for name, keys in _TOSS_AREA_RULES if any(k in raw_l for k in keys)),
+                None,
+            )
+
+        now_dt = datetime.now(timezone.utc) + timedelta(hours=9)
+        today_key = now_dt.strftime("%Y-%m-%d")
+        today_done = set()
+        month_area_counts: Dict[str, int] = {}
+        for r in dash.get("recent_alerts") or []:
+            if r.get("card_id") != "toss-check":
+                continue
+            r_area = r.get("toss_area")
+            r_cb = int(r.get("toss_cashback") or 0)
+            r_ts = r.get("ts")
+            if r_ts is None or not r_area or r_cb <= 0:
+                continue
+            if _kst_date_key(int(r_ts)).startswith(now_dt.strftime("%Y-%m")):
+                month_area_counts[r_area] = month_area_counts.get(r_area, 0) + 1
+                if _kst_date_key(int(r_ts)) == today_key:
+                    today_done.add(r_area)
+
+        if toss_area == "transit" and m_transit:
+            # 대중교통: 1일 1회 · 월 10회 (used_num = 캐시백 인정 횟수)
+            if "transit" not in today_done and month_area_counts.get("transit", 0) < 10:
+                m_transit["used_num"] = min(10, int(m_transit.get("used_num") or 0) + 1)
+                toss_cashback = 100
+        elif toss_area and m_offline and not any(k in raw_l for k in _TOSS_SIMPLE_PAY_KEYWORDS):
+            # 오프라인 6개 영역: 영역별 1일 1회 · 월 10회, 건당 3천↑ 100원 / 1만↑ 500원
+            used_cnt = int(m_offline.get("used_num") or 0)
+            if (
+                amt >= 3000
+                and toss_area not in today_done
+                and month_area_counts.get(toss_area, 0) < 10
+                and used_cnt < 60
+            ):
+                toss_cashback = 500 if amt >= 10000 else 100
+                m_offline["used_num"] = used_cnt + 1
+
+        if toss_cashback:
+            target_card["benefit_num"] = int(target_card.get("benefit_num") or 0) + toss_cashback
+
     dash["updated_at"] = now_kst
-    recent.insert(0, {
+    alert_record = {
         "ts": now_ts,
         "time": now_kst,
         "card_id": card_id,
@@ -3876,11 +4074,17 @@ def _apply_card_alert(dash: Dict[str, Any], app: str, text: str) -> Dict[str, An
         "amount": amt,
         "text": raw[:140],
         "discount_only": is_discount_only,
-    })
+    }
+    if card_id == "toss-check":
+        alert_record["toss_area"] = toss_area
+        alert_record["toss_cashback"] = toss_cashback
+    recent.insert(0, alert_record)
     # 최근 35일(약 1달+여유) 내역 보관, 안전 상한 500건. ts 없는 옛 항목도 유지.
     cutoff = now_ts - 35 * 86400
     recent = [r for r in recent if r.get("ts") is None or int(r.get("ts")) >= cutoff]
     dash["recent_alerts"] = recent[:500]
+    if card_id == "toss-check":
+        _refresh_toss_subs(dash)
     return {"matched": True, "card_id": card_id, "amount": amt, "updated_at": now_kst}
 
 

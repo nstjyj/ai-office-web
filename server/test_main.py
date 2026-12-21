@@ -1399,3 +1399,161 @@ def test_card_alert_retention_500_cap():
     assert r["matched"] is True
     assert len(dash["recent_alerts"]) == 500
     assert dash["recent_alerts"][0]["amount"] == 5000
+
+
+# ---------------------------------------------------------------------------
+# 토스뱅크 체크: 대중교통 10회 카운트 · 오프라인 6개 영역 캐시백 · 1일 1회/월 10회
+# ---------------------------------------------------------------------------
+
+def _shift_toss_alerts_to_past(dash, days):
+    for a in dash.get("recent_alerts") or []:
+        if a.get("card_id") == "toss-check" and a.get("ts"):
+            a["ts"] = int(a["ts"]) - days * 86400
+
+
+def test_card_alert_toss_transit_counts_once_per_day():
+    dash = main._default_card_dashboard()
+    toss = _card(dash, "toss-check")
+    assert _card(dash, "toss-check")["metrics"][0]["unit"] == "회"
+    assert _card(dash, "toss-check")["metrics"][0]["limit_num"] == 10
+
+    r1 = main._apply_card_alert(dash, "토스", "1,550원 출금 내 토스뱅크 통장 -> ezl 지하철 1건 이용")
+    assert r1["matched"] is True and r1["card_id"] == "toss-check" and r1["amount"] == 1550
+    transit = _card(dash, "toss-check")["metrics"][0]
+    assert transit["used_num"] == 1 and transit["limit_num"] == 10
+    assert _card(dash, "toss-check")["benefit_num"] == 100
+    assert _card(dash, "toss-check")["spend_num"] == 1550
+    assert "오늘" in transit["sub"] and "사용 완료" in transit["sub"]
+
+    # 같은 날 두 번째 교통(다른 금액이라 dedup 아님) → 1일 1회 제한으로 캐시백 0, 카운트 유지
+    r2 = main._apply_card_alert(dash, "viva.republica.toss", "1,300원 출금 내 토스뱅크 통장 -> ezl 버스 1건 이용")
+    assert r2["matched"] is True and r2["card_id"] == "toss-check"
+    transit = _card(dash, "toss-check")["metrics"][0]
+    assert transit["used_num"] == 1
+    assert _card(dash, "toss-check")["benefit_num"] == 100
+    assert dash["recent_alerts"][0]["toss_cashback"] == 0
+
+    # 계좌 이체·송금 알림은 무시
+    assert main._apply_card_alert(dash, "토스", "10,000원 이체 보냈어요")["matched"] is False
+    assert main._apply_card_alert(dash, "토스", "10,000원 출금 이체 보냈어요")["matched"] is False
+    assert _card(dash, "toss-check")["spend_num"] == 1550 + 1300
+
+    # 다음 날 교통 → 다시 캐시백 100원, 카운트 2회
+    _shift_toss_alerts_to_past(dash, 1)
+    r3 = main._apply_card_alert(dash, "토스", "1,250원 출금 내 토스뱅크 통장 -> ezl 지하철 1건 이용")
+    assert r3["matched"] is True
+    transit = _card(dash, "toss-check")["metrics"][0]
+    assert transit["used_num"] == 2
+    assert _card(dash, "toss-check")["benefit_num"] == 200
+
+
+def test_card_alert_toss_transit_monthly_ten_cap():
+    dash = main._default_card_dashboard()
+    for i in range(10):
+        r = main._apply_card_alert(
+            dash, "토스", f"{1000 + i * 10:,}원 출금 내 토스뱅크 통장 -> ezl 지하철 1건 이용"
+        )
+        assert r["matched"] is True and r["card_id"] == "toss-check"
+        _shift_toss_alerts_to_past(dash, 1)
+    transit = _card(dash, "toss-check")["metrics"][0]
+    assert transit["used_num"] == 10
+    assert _card(dash, "toss-check")["benefit_num"] == 1000
+    assert "10회 한도 달성" in transit["sub"]
+
+    # 11번째 교통은 월 10회 한도로 캐시백 0
+    r = main._apply_card_alert(dash, "토스", "1,550원 출금 내 토스뱅크 통장 -> ezl 지하철 1건 이용")
+    assert r["matched"] is True
+    assert transit["used_num"] == 10
+    assert _card(dash, "toss-check")["benefit_num"] == 1000
+
+
+def test_card_alert_toss_offline_daily_limit_and_areas():
+    dash = main._default_card_dashboard()
+    # 다이소 12,000원 → 마트·백화점 500원
+    r1 = main._apply_card_alert(dash, "토스", "다이소 12,000원 출금 내 토스뱅크 통장")
+    assert r1["matched"] is True and r1["card_id"] == "toss-check"
+    off = _card(dash, "toss-check")["metrics"][1]
+    assert off["unit"] == "회" and off["limit_num"] == 60
+    assert off["used_num"] == 1
+    assert _card(dash, "toss-check")["benefit_num"] == 500
+    assert "마트·백화점 1/10회(오늘✓)" in off["sub"]
+    assert "3,000~3,300원" in off["sub"]
+
+    # 같은 날 다이소 두 번째 결제 → 1일 1회 제한으로 캐시백 0
+    r2 = main._apply_card_alert(dash, "토스", "다이소 4,500원 출금 내 토스뱅크 통장")
+    assert r2["matched"] is True
+    assert off["used_num"] == 1
+    assert _card(dash, "toss-check")["benefit_num"] == 500
+    assert dash["recent_alerts"][0]["toss_cashback"] == 0
+
+    # 같은 날 다른 영역(GS25 3,500원) → 편의점 100원
+    r3 = main._apply_card_alert(dash, "토스", "GS25 3,500원 출금 내 토스뱅크 통장")
+    assert r3["matched"] is True
+    assert off["used_num"] == 2
+    assert _card(dash, "toss-check")["benefit_num"] == 600
+    assert "편의점 1/10회(오늘✓)" in off["sub"]
+
+    # 다음 날 다이소 5,000원(3천~1만) → 다시 100원
+    _shift_toss_alerts_to_past(dash, 1)
+    r4 = main._apply_card_alert(dash, "토스", "다이소 5,000원 출금 내 토스뱅크 통장")
+    assert r4["matched"] is True
+    assert off["used_num"] == 3
+    assert _card(dash, "toss-check")["benefit_num"] == 700
+
+    # 3,000원 미만은 캐시백 없음
+    _shift_toss_alerts_to_past(dash, 1)
+    r5 = main._apply_card_alert(dash, "토스", "GS25 2,800원 출금 내 토스뱅크 통장")
+    assert r5["matched"] is True
+    assert off["used_num"] == 3
+    assert _card(dash, "toss-check")["benefit_num"] == 700
+
+
+def test_card_alert_toss_offline_area_month_cap():
+    dash = main._default_card_dashboard()
+    for i in range(10):
+        r = main._apply_card_alert(
+            dash, "토스", f"GS25 {3000 + i * 10:,}원 출금 내 토스뱅크 통장"
+        )
+        assert r["matched"] is True and dash["recent_alerts"][0]["toss_cashback"] == 100
+        _shift_toss_alerts_to_past(dash, 1)
+    off = _card(dash, "toss-check")["metrics"][1]
+    assert off["used_num"] == 10
+    assert _card(dash, "toss-check")["benefit_num"] == 1000
+    # 편의점 11번째(다른 날)는 월 10회 한도로 캐시백 0
+    r = main._apply_card_alert(dash, "토스", "GS25 3,500원 출금 내 토스뱅크 통장")
+    assert r["matched"] is True
+    assert off["used_num"] == 10
+    assert _card(dash, "toss-check")["benefit_num"] == 1000
+
+
+def test_load_card_dashboard_merges_toss_check_without_touching_existing():
+    existing = main._default_card_dashboard()
+    existing["cards"] = [c for c in existing["cards"] if c["id"] != "toss-check"]
+    existing["cards"][0]["spend_num"] = 123456
+    store = {"card_dashboard": existing}
+    import os as _os
+    orig_db_enabled = main._db_enabled
+    orig_kv_get = main._kv_get
+    orig_kv_set = main._kv_set
+    try:
+        main._db_enabled = lambda: True
+        main._kv_get = lambda key: store.get(key)
+        main._kv_set = lambda key, value: store.__setitem__(key, value)
+        dash = main._load_card_dashboard()
+        assert [c["id"] for c in dash["cards"]] == [
+            "kb-biz", "samsung-biz", "woori-super", "kb-all", "toss-check"
+        ]
+        assert dash["cards"][0]["spend_num"] == 123456
+        toss = dash["cards"][-1]
+        assert toss["name"] == "토스뱅크 체크"
+        assert toss["theme"] == "theme-toss-check"
+        assert toss["metrics"][0]["limit_num"] == 10 and toss["metrics"][0]["unit"] == "회"
+        assert toss["metrics"][1]["limit_num"] == 60 and toss["metrics"][1]["unit"] == "회"
+        assert "💡손익분기" in toss["public_note"]
+        # 여러 번 불러도 중복 병합 없음
+        dash2 = main._load_card_dashboard()
+        assert [c["id"] for c in dash2["cards"]].count("toss-check") == 1
+    finally:
+        main._db_enabled = orig_db_enabled
+        main._kv_get = orig_kv_get
+        main._kv_set = orig_kv_set

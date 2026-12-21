@@ -78,6 +78,7 @@
     .card-banner.theme-samsung-biz { background: linear-gradient(135deg, #13469C 0%, #091E46 100%); }
     .card-banner.theme-woori-super { background: linear-gradient(135deg, #0077C8 0%, #00447C 100%); }
     .card-banner.theme-kb-all { background: linear-gradient(135deg, #5A4322 0%, #261C0D 100%); }
+    .card-banner.theme-toss-check { background: linear-gradient(135deg, #1B64DA 0%, #0A3885 100%); }
     .card-chip-row { display: flex; align-items: center; gap: 10px; }
     .ic-chip {
       width: 28px; height: 20px; border-radius: 5px; flex-shrink: 0;
@@ -306,7 +307,8 @@
       return {
         short: String(m.label || "").split(" (")[0].trim() || "한도",
         full: !!(m.full || u >= l),
-        remain: Math.max(0, l - u)
+        remain: Math.max(0, l - u),
+        unit: m.unit ? String(m.unit) : "원"
       };
     }
     function syncClearBtn(raw) {
@@ -523,7 +525,7 @@
                 <span class="k">${hl(c.name)}</span>
                 <span class="v">${fmt(c.spend_num)}${esc(c.spend_suffix || "")}원 · 혜택 ${fmt(c.benefit_num)}${esc(c.benefit_unit || "원")}</span>
                 ${c.benefit_sub ? `<span class="k">${hl(c.benefit_sub)}</span>` : ""}
-                ${rem ? `<span class="hero-remain">${rem.full ? "✓ " : ""}${hl(rem.short)} · ${rem.full ? hl("한도 달성") : hl("남은 " + fmt(rem.remain) + "원")}</span>` : ""}
+                ${rem ? `<span class="hero-remain">${rem.full ? "✓ " : ""}${hl(rem.short)} · ${rem.full ? hl("한도 달성") : hl("남은 " + fmt(rem.remain) + rem.unit)}</span>` : ""}
               </div>
             `; }).join("")}
           </div>` : ""}
@@ -552,14 +554,15 @@
                 const isFull = m.full || (l > 0 && u >= l);
                 const barCls = isFull ? "full" : (m.tone === "warn" ? "warn" : "");
                 const remain = Math.max(0, l - u);
+                const mUnit = m.unit ? String(m.unit) : "원";
                 const valTxt = l > 0
-                  ? `${hl(fmt(u) + (m.suffix || "") + "원")} / ${hl(fmt(l) + "원")}`
-                  : `${hl(fmt(u) + "원")} / 무제한`;
+                  ? `${hl(fmt(u) + (m.suffix || "") + mUnit)} / ${hl(fmt(l) + mUnit)}`
+                  : `${hl(fmt(u) + mUnit)} / 무제한`;
                 const footHtml = l > 0 ? `
                     <div class="metric-foot">
                       ${isFull
-                        ? `<span class="remain-pill done">✓ ${hl("한도 달성")} · 남은 0원</span>`
-                        : `<span class="remain-pill">${hl("남은")} ${hl(fmt(remain) + "원")}</span>`}
+                        ? `<span class="remain-pill done">✓ ${hl("한도 달성")} · 남은 0${esc(mUnit)}</span>`
+                        : `<span class="remain-pill">${hl("남은")} ${hl(fmt(remain) + mUnit)}</span>`}
                       <span class="metric-pct">${pct}%${isFull ? " 달성" : ""}</span>
                     </div>` : "";
                 return `
