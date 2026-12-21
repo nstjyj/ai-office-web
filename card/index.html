@@ -156,6 +156,15 @@
     .auto-row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 13px; flex-wrap: wrap; }
     .auto-name { font-weight: 700; }
     .auto-meta { color: var(--quiet); }
+    .alerts-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      cursor: pointer; user-select: none; min-height: 34px; -webkit-tap-highlight-color: transparent;
+    }
+    .alerts-head:active { opacity: 0.7; }
+    .alerts-toggle {
+      font-size: 12.5px; font-weight: 800; color: var(--text); background: var(--fill);
+      border-radius: 999px; padding: 4px 10px; white-space: nowrap; flex-shrink: 0;
+    }
 
     .calc-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
     .calc-input {
@@ -322,6 +331,7 @@
       const q = raw.trim();
       if (q === SEARCH_Q) return;
       SEARCH_Q = q;
+      ALERTS_OPEN = !!q;
       renderDashboard();
     }
     function runSearch() {
@@ -329,6 +339,7 @@
       const raw = input ? input.value : "";
       syncClearBtn(raw);
       SEARCH_Q = raw.trim();
+      ALERTS_OPEN = !!SEARCH_Q;
       AUTO_JUMP = true;
       renderDashboard();
       if (input) input.blur();
@@ -338,6 +349,7 @@
       if (input) { input.value = ""; input.focus(); }
       syncClearBtn("");
       SEARCH_Q = "";
+      ALERTS_OPEN = false;
       AUTO_JUMP = false;
       renderDashboard();
     }
@@ -345,6 +357,11 @@
     let AUTO_JUMP = false;
     let SEARCH_MARKS = [];
     let MARK_INDEX = -1;
+    let ALERTS_OPEN = false;
+    function toggleAlerts() {
+      ALERTS_OPEN = !ALERTS_OPEN;
+      renderDashboard();
+    }
 
     function scrollToEl(el) {
       if (!el || typeof el.scrollIntoView !== "function") return;
@@ -615,11 +632,15 @@
 
       const allAlerts = DASH.recent_alerts || [];
       const alerts = q ? allAlerts.filter(a => textMatchesAll([a.card_name, a.text].join(" "))) : allAlerts;
+      const alertsOpen = ALERTS_OPEN;
       const alertsHtml = alerts.length ? `
-        <div class="card">
+        <div class="card" id="alertsCard">
           <div class="card-body">
-            <div class="sub-head">⚡ 최근 실시간 수신 내역 (MacroDroid)${q ? ` · 검색 일치 ${alerts.length}건` : ""}</div>
-            <div class="auto-list">
+            <div class="sub-head alerts-head" id="alertsToggle" role="button" tabindex="0" aria-expanded="${alertsOpen}" onclick="toggleAlerts()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleAlerts();}">
+              <span>⚡ 최근 실시간 수신 내역 · ${alerts.length}건${q ? " · 검색 일치" : ""}</span>
+              <span class="alerts-toggle">${alertsOpen ? "접기 ▲" : "펼치기 ▼"}</span>
+            </div>
+            <div class="auto-list" id="alertsList"${alertsOpen ? "" : ` style="display:none"`}>
               ${alerts.map(a => `
                 <div class="auto-row">
                   <span class="auto-name">${hl(a.card_name)} · ${fmt(a.amount)}원</span>
