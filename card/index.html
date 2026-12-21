@@ -100,6 +100,34 @@
     .bar-fill { height: 100%; border-radius: 999px; background: var(--key); }
     .bar-fill.full { background: var(--green); }
     .bar-fill.warn { background: var(--amber); }
+    .metric-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+    .remain-pill {
+      display: inline-flex; align-items: center; gap: 4px;
+      font-size: 12.5px; font-weight: 800; padding: 3px 10px; border-radius: 999px;
+      background: var(--key); color: var(--on-key); line-height: 1.35;
+    }
+    .remain-pill.done { background: rgba(21, 128, 61, 0.16); color: var(--green); }
+    .metric-pct { font-size: 12px; font-weight: 700; color: var(--quiet); }
+    mark { background: #FDE68A; color: #111214; border-radius: 3px; padding: 0 2px; }
+
+    .search-bar { display: flex; flex-direction: column; gap: 8px; }
+    .search-row { display: flex; gap: 8px; align-items: center; }
+    .search-input {
+      flex: 1; min-width: 0; min-height: 44px; border: 1.5px solid rgba(127, 127, 127, 0.28);
+      border-radius: 14px; padding: 0 14px; background: var(--card); color: var(--text);
+      font-family: inherit; font-size: 15px; font-weight: 600;
+    }
+    .search-input:focus { outline: none; border-color: var(--key); }
+    .search-input::placeholder { color: var(--quiet); font-weight: 500; }
+    .search-status {
+      display: none; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+      font-size: 13px; font-weight: 800; padding: 9px 13px; border-radius: 12px;
+      background: var(--card); color: var(--text);
+    }
+    .hero-remain {
+      align-self: flex-start; margin-top: 2px; padding: 2px 7px; border-radius: 8px;
+      background: rgba(127, 127, 127, 0.22); font-size: 12px; font-weight: 800; line-height: 1.4;
+    }
 
     .sub-box { background: var(--fill); border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
     .sub-head { font-size: 13px; font-weight: 800; color: var(--quiet); }
@@ -144,6 +172,18 @@
       </div>
     </div>
 
+    <div class="search-bar">
+      <div class="search-row">
+        <input id="searchInput" class="search-input" type="text" inputmode="search" enterkeyhint="search" autocomplete="off"
+          placeholder="가맹점·혜택 검색 (예: 다이소, 주유, 4대보험, 쿠팡)"
+          oninput="onSearchInput()"
+          onkeydown="if(event.key==='Enter'){event.preventDefault();runSearch();} else if(event.key==='Escape'){clearSearch();}" />
+        <button class="btn primary" id="searchBtn" onclick="runSearch()">🔍 검색</button>
+        <button class="btn" id="searchClear" onclick="clearSearch()" aria-label="검색어 지우기" style="display:none">✕</button>
+      </div>
+      <div class="search-status" id="searchStatus"></div>
+    </div>
+
     <div id="authBox" class="card" style="display:none;padding:20px;gap:12px;">
       <div style="font-size:16px;font-weight:800;">비서실 로그인이 필요해요</div>
       <div class="sub">비서실 웹에서 한 번만 구글 로그인하면 여기선 자동으로 열려요.</div>
@@ -177,6 +217,106 @@
       return String(s || "").replace(/[&<>"]/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" }[c]));
     }
     function fmt(n) { return Number(n || 0).toLocaleString("ko-KR"); }
+
+    let SEARCH_Q = "";
+    const SEARCH_SYNONYMS = [
+      ["g마켓", "지마켓"],
+      ["ssg", "쓱"],
+      ["4대보험", "4대", "건강보험", "건보"],
+      ["우리원페이", "우리원", "우리won페이", "우리won"],
+      ["예스코", "도시가스", "가스"],
+      ["배민", "배달의민족", "우아한형제들"],
+      ["컬리", "마켓컬리"],
+      ["교통", "후불교통", "버스", "지하철", "택시"],
+      ["전기", "전기요금"]
+    ];
+
+    function queryTerms() {
+      return String(SEARCH_Q || "").trim().toLowerCase().split(/\s+/).filter(Boolean);
+    }
+    function expandTerm(term) {
+      const t = String(term || "").toLowerCase();
+      if (!t) return [];
+      const out = new Set([t]);
+      SEARCH_SYNONYMS.forEach(group => {
+        if (group.some(w => w === t || w.startsWith(t) || t.startsWith(w))) {
+          group.forEach(w => out.add(w));
+        }
+      });
+      return Array.from(out);
+    }
+    function queryPatterns() {
+      const set = new Set();
+      queryTerms().forEach(t => expandTerm(t).forEach(w => { if (w) set.add(w); }));
+      return Array.from(set).sort((a, b) => b.length - a.length);
+    }
+    function textMatchesAll(text) {
+      const terms = queryTerms();
+      if (!terms.length) return true;
+      const lower = String(text || "").toLowerCase();
+      return terms.every(t => expandTerm(t).some(w => lower.includes(w)));
+    }
+    function escapeRe(s) { return String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
+    function hl(s) {
+      const raw = String(s == null ? "" : s);
+      const pats = queryPatterns();
+      if (!pats.length) return esc(raw);
+      const re = new RegExp(pats.map(escapeRe).join("|"), "gi");
+      let out = "", last = 0, m;
+      while ((m = re.exec(raw)) !== null) {
+        if (m.index > last) out += esc(raw.slice(last, m.index));
+        out += "<mark>" + esc(m[0]) + "</mark>";
+        last = m.index + m[0].length;
+        if (!m[0].length) re.lastIndex++;
+      }
+      return out + esc(raw.slice(last));
+    }
+    function cardSearchText(c) {
+      const parts = [c.name, c.badge, c.public_note, c.benefit_sub];
+      (c.metrics || []).forEach(m => { parts.push(m.label, m.sub); });
+      (c.autopay || []).forEach(a => { parts.push(a.item, a.when); });
+      return parts.filter(Boolean).join(" \n ");
+    }
+    function primaryRemain(c) {
+      const limits = (c.metrics || []).filter(m => Number(m.limit_num) > 0);
+      if (!limits.length) return null;
+      const m = limits.find(x => !(x.full || Number(x.used_num) >= Number(x.limit_num))) || limits[0];
+      const u = Number(m.used_num) || 0;
+      const l = Number(m.limit_num) || 0;
+      return {
+        short: String(m.label || "").split(" (")[0].trim() || "한도",
+        full: !!(m.full || u >= l),
+        remain: Math.max(0, l - u)
+      };
+    }
+    function syncClearBtn(raw) {
+      const btn = document.getElementById("searchClear");
+      if (btn) btn.style.display = raw ? "" : "none";
+    }
+    function onSearchInput() {
+      const input = document.getElementById("searchInput");
+      const raw = input ? input.value : "";
+      syncClearBtn(raw);
+      const q = raw.trim();
+      if (q === SEARCH_Q) return;
+      SEARCH_Q = q;
+      renderDashboard();
+    }
+    function runSearch() {
+      const input = document.getElementById("searchInput");
+      const raw = input ? input.value : "";
+      syncClearBtn(raw);
+      SEARCH_Q = raw.trim();
+      renderDashboard();
+      if (input) input.blur();
+    }
+    function clearSearch() {
+      const input = document.getElementById("searchInput");
+      if (input) { input.value = ""; input.focus(); }
+      syncClearBtn("");
+      SEARCH_Q = "";
+      renderDashboard();
+    }
 
     async function fetchDashboard() {
       const token = localStorage.getItem("ai_office_session_token") || localStorage.getItem("ai_office_token") || "";
@@ -223,9 +363,24 @@
     function renderDashboard() {
       if (!DASH) return;
       document.getElementById("updatedLabel").textContent = (DASH.updated_at || "") + " 기준";
-      const cards = DASH.cards || [];
-      const totalSpend = cards.reduce((a, c) => a + (Number(c.spend_num) || 0), 0);
-      const totalBenefit = cards.reduce((a, c) => a + (Number(c.benefit_num) || 0), 0);
+      const prevGasEl = document.getElementById("gasInput");
+      const prevGas = prevGasEl ? prevGasEl.value : null;
+      const allCards = DASH.cards || [];
+      const q = SEARCH_Q;
+      const cards = q ? allCards.filter(c => textMatchesAll(cardSearchText(c))) : allCards;
+      const totalSpend = allCards.reduce((a, c) => a + (Number(c.spend_num) || 0), 0);
+      const totalBenefit = allCards.reduce((a, c) => a + (Number(c.benefit_num) || 0), 0);
+
+      const statusEl = document.getElementById("searchStatus");
+      if (statusEl) {
+        if (q) {
+          statusEl.style.display = "flex";
+          statusEl.innerHTML = `🔍 '<b>${esc(q)}</b>' 검색 결과 <b>${cards.length}장</b>`;
+        } else {
+          statusEl.style.display = "none";
+          statusEl.innerHTML = "";
+        }
+      }
 
       const heroHtml = `
         <div class="hero-card">
@@ -234,32 +389,35 @@
             <div class="hero-num">${fmt(totalSpend)}원+</div>
             <div style="font-size:15px;font-weight:800;opacity:0.9">총 혜택 ${fmt(totalBenefit)}원+</div>
           </div>
-          <div class="hero-grid">
-            ${cards.map(c => `
+          ${cards.length ? `<div class="hero-grid">
+            ${cards.map(c => {
+              const rem = primaryRemain(c);
+              return `
               <div class="hero-item">
-                <span class="k">${esc(c.name)}</span>
+                <span class="k">${hl(c.name)}</span>
                 <span class="v">${fmt(c.spend_num)}${esc(c.spend_suffix || "")}원 · 혜택 ${fmt(c.benefit_num)}${esc(c.benefit_unit || "원")}</span>
-                ${c.benefit_sub ? `<span class="k">${esc(c.benefit_sub)}</span>` : ""}
+                ${c.benefit_sub ? `<span class="k">${hl(c.benefit_sub)}</span>` : ""}
+                ${rem ? `<span class="hero-remain">${rem.full ? "✓ " : ""}${hl(rem.short)} · ${rem.full ? hl("한도 달성") : hl("남은 " + fmt(rem.remain) + "원")}</span>` : ""}
               </div>
-            `).join("")}
-          </div>
+            `; }).join("")}
+          </div>` : ""}
         </div>
       `;
 
-      const cardsHtml = cards.map(c => `
+      const cardsHtml = cards.length ? cards.map(c => `
         <div class="card">
           <div class="card-banner ${esc(c.theme || "theme-kb-biz")}">
             <div class="card-chip-row">
               <div class="ic-chip"></div>
-              <div class="card-title">${esc(c.name)}</div>
+              <div class="card-title">${hl(c.name)}</div>
             </div>
             <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
               <span class="badge" style="background:rgba(255,255,255,0.28);font-weight:800">사용 ${fmt(c.spend_num)}${esc(c.spend_suffix || "")}원</span>
-              ${c.badge ? `<span class="badge">${esc(c.badge)}</span>` : ""}
+              ${c.badge ? `<span class="badge">${hl(c.badge)}</span>` : ""}
             </div>
           </div>
           <div class="card-body">
-            ${c.public_note ? `<div style="margin-bottom:10px;padding:7px 10px;border-radius:8px;background:rgba(124,58,237,0.08);border:1px solid rgba(124,58,237,0.18);font-size:12px;line-height:1.45;font-weight:600">🏛️ ${esc(c.public_note)}</div>` : ""}
+            ${c.public_note ? `<div style="margin-bottom:10px;padding:7px 10px;border-radius:8px;background:rgba(124,58,237,0.08);border:1px solid rgba(124,58,237,0.18);font-size:12px;line-height:1.45;font-weight:600">🏛️ ${hl(c.public_note)}</div>` : ""}
             <div class="metric-list">
               ${(c.metrics || []).map(m => {
                 const u = Number(m.used_num) || 0;
@@ -267,17 +425,26 @@
                 const pct = l > 0 ? Math.min(100, Math.round((u / l) * 100)) : 0;
                 const isFull = m.full || (l > 0 && u >= l);
                 const barCls = isFull ? "full" : (m.tone === "warn" ? "warn" : "");
+                const remain = Math.max(0, l - u);
                 const valTxt = l > 0
-                  ? `${fmt(u)}${esc(m.suffix || "")}원 / ${fmt(l)}원`
-                  : `${fmt(u)}원 / 무제한`;
+                  ? `${hl(fmt(u) + (m.suffix || "") + "원")} / ${hl(fmt(l) + "원")}`
+                  : `${hl(fmt(u) + "원")} / 무제한`;
+                const footHtml = l > 0 ? `
+                    <div class="metric-foot">
+                      ${isFull
+                        ? `<span class="remain-pill done">✓ ${hl("한도 달성")} · 남은 0원</span>`
+                        : `<span class="remain-pill">${hl("남은")} ${hl(fmt(remain) + "원")}</span>`}
+                      <span class="metric-pct">${pct}%${isFull ? " 달성" : ""}</span>
+                    </div>` : "";
                 return `
                   <div class="metric">
                     <div class="metric-top">
-                      <span class="metric-label">${esc(m.label)}</span>
+                      <span class="metric-label">${hl(m.label)}</span>
                       <span class="metric-val">${valTxt}</span>
                     </div>
                     <div class="bar-track"><div class="bar-fill ${barCls}" style="width:${pct}%"></div></div>
-                    ${m.sub ? `<div class="metric-sub">${esc(m.sub)}</div>` : ""}
+                    ${footHtml}
+                    ${m.sub ? `<div class="metric-sub">${hl(m.sub)}</div>` : ""}
                   </div>
                 `;
               }).join("")}
@@ -288,8 +455,8 @@
                 <div class="auto-list">
                   ${c.autopay.map(a => `
                     <div class="auto-row">
-                      <span class="auto-name">${esc(a.item)}</span>
-                      <span class="auto-meta">${esc(a.when)}</span>
+                      <span class="auto-name">${hl(a.item)}</span>
+                      <span class="auto-meta">${hl(a.when)}</span>
                     </div>
                   `).join("")}
                 </div>
@@ -307,20 +474,29 @@
             ` : ""}
           </div>
         </div>
-      `).join("");
+      `).join("") : (q ? `
+        <div class="card">
+          <div class="card-body" style="align-items:center;text-align:center;padding:26px 18px;gap:6px">
+            <div style="font-size:28px">🔍</div>
+            <div style="font-size:15px;font-weight:800">'${esc(q)}' 검색 결과가 없어요</div>
+            <div class="sub">다른 가맹점·혜택 키워드로 검색해 보세요 (예: 다이소, 주유, 4대보험, 쿠팡)</div>
+          </div>
+        </div>
+      ` : "");
 
-      const alerts = DASH.recent_alerts || [];
+      const allAlerts = DASH.recent_alerts || [];
+      const alerts = q ? allAlerts.filter(a => textMatchesAll([a.card_name, a.text].join(" "))) : allAlerts;
       const alertsHtml = alerts.length ? `
         <div class="card">
           <div class="card-body">
-            <div class="sub-head">⚡ 최근 실시간 수신 내역 (MacroDroid)</div>
+            <div class="sub-head">⚡ 최근 실시간 수신 내역 (MacroDroid)${q ? ` · 검색 일치 ${alerts.length}건` : ""}</div>
             <div class="auto-list">
               ${alerts.map(a => `
                 <div class="auto-row">
-                  <span class="auto-name">${esc(a.card_name)} · ${fmt(a.amount)}원</span>
+                  <span class="auto-name">${hl(a.card_name)} · ${fmt(a.amount)}원</span>
                   <span class="auto-meta">${esc(a.time)}</span>
                 </div>
-                <div class="sub" style="margin-bottom:6px">${esc(a.text)}</div>
+                <div class="sub" style="margin-bottom:6px">${hl(a.text)}</div>
               `).join("")}
             </div>
           </div>
@@ -328,6 +504,10 @@
       ` : "";
 
       document.getElementById("contentBox").innerHTML = heroHtml + cardsHtml + alertsHtml;
+      if (prevGas !== null) {
+        const gi = document.getElementById("gasInput");
+        if (gi) gi.value = prevGas;
+      }
       updateGasCalc();
     }
 
@@ -354,7 +534,7 @@
       if (document.visibilityState === "visible") fetchDashboard();
     }, 60000);
     if ("serviceWorker" in navigator) {
-      navigator.serviceWorker.register("sw.js").catch(() => {});
+      navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).catch(() => {});
     }
   </script>
 </body>
