@@ -120,9 +120,8 @@
     .search-input:focus { outline: none; border-color: var(--key); }
     .search-input::placeholder { color: var(--quiet); font-weight: 500; }
     .search-status {
-      display: none; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
-      font-size: 13px; font-weight: 800; padding: 9px 13px; border-radius: 12px;
-      background: var(--card); color: var(--text);
+      display: none; font-size: 13px; font-weight: 800; line-height: 1.45;
+      padding: 9px 13px; border-radius: 12px; background: var(--card); color: var(--text);
     }
     .hero-remain {
       align-self: flex-start; margin-top: 2px; padding: 2px 7px; border-radius: 8px;
@@ -374,7 +373,7 @@
       const statusEl = document.getElementById("searchStatus");
       if (statusEl) {
         if (q) {
-          statusEl.style.display = "flex";
+          statusEl.style.display = "block";
           statusEl.innerHTML = `🔍 '<b>${esc(q)}</b>' 검색 결과 <b>${cards.length}장</b>`;
         } else {
           statusEl.style.display = "none";
