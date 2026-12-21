@@ -1903,7 +1903,7 @@
         const data = await apiFetch("/api/agent3/status");
         agent3Invited = Boolean(data.invited);
         const openBtn = document.getElementById("agent3InviteOpenBtn");
-        if (openBtn && agent3Invited) openBtn.style.display = "none";
+        if (openBtn) openBtn.style.display = "";
         const btn = document.getElementById("inviteBtn");
         if (btn && agent3Invited) btn.innerText = "초대 링크 재발급하고 안내문 복사";
       } catch (e) { /* 옛 서버면 조용히 넘어간다 */ }
