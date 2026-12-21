@@ -63,7 +63,8 @@
     .hero-label { font-size: 13px; opacity: 0.75; font-weight: 600; }
     .hero-num { font-size: 32px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.1; }
     .hero-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 8px; margin-top: 4px; }
-    .hero-item { background: rgba(127, 127, 127, 0.16); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; }
+    .hero-item { background: rgba(127, 127, 127, 0.16); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; cursor: pointer; }
+    .hero-item:active { transform: scale(0.99); }
     .hero-item .k { font-size: 12px; opacity: 0.8; }
     .hero-item .v { font-size: 14.5px; font-weight: 800; }
 
@@ -108,7 +109,14 @@
     }
     .remain-pill.done { background: rgba(21, 128, 61, 0.16); color: var(--green); }
     .metric-pct { font-size: 12px; font-weight: 700; color: var(--quiet); }
-    mark { background: #FDE68A; color: #111214; border-radius: 3px; padding: 0 2px; }
+    mark { background: #FDE68A; color: #111214; border-radius: 3px; padding: 0 2px; transition: background 0.15s, box-shadow 0.15s; }
+    mark.active { background: #F59E0B; box-shadow: 0 0 0 4px rgba(245, 158, 11, 0.38); border-radius: 4px; }
+    @keyframes jumpPulse {
+      0% { box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.65); }
+      100% { box-shadow: 0 0 0 16px rgba(245, 158, 11, 0); }
+    }
+    .jump-flash { animation: jumpPulse 1s ease-out 1; }
+    .card, .metric, .auto-row { scroll-margin-top: 12px; scroll-margin-bottom: 12px; }
 
     .search-bar { display: flex; flex-direction: column; gap: 8px; }
     .search-row { display: flex; gap: 8px; align-items: center; }
@@ -123,6 +131,19 @@
       display: none; font-size: 13px; font-weight: 800; line-height: 1.45;
       padding: 9px 13px; border-radius: 12px; background: var(--card); color: var(--text);
     }
+    .search-status-line { line-height: 1.45; }
+    .search-jumps { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 8px; }
+    .jump-chip, .jump-step {
+      display: inline-flex; align-items: center; gap: 4px; min-height: 36px; padding: 0 11px;
+      border: 1px solid rgba(127, 127, 127, 0.30); border-radius: 999px;
+      background: var(--fill); color: var(--text); font-family: inherit;
+      font-size: 12.5px; font-weight: 800; cursor: pointer; line-height: 1.2; text-align: left;
+    }
+    .jump-chip { max-width: 100%; }
+    .jump-step.primary { background: var(--key); color: var(--on-key); border-color: transparent; }
+    .jump-step .cnt { font-weight: 900; opacity: 0.85; }
+    .jump-chip:active, .jump-step:active { transform: scale(0.97); }
+    .search-pager { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-left: auto; }
     .hero-remain {
       align-self: flex-start; margin-top: 2px; padding: 2px 7px; border-radius: 8px;
       background: rgba(127, 127, 127, 0.22); font-size: 12px; font-weight: 800; line-height: 1.4;
@@ -306,6 +327,7 @@
       const raw = input ? input.value : "";
       syncClearBtn(raw);
       SEARCH_Q = raw.trim();
+      AUTO_JUMP = true;
       renderDashboard();
       if (input) input.blur();
     }
@@ -314,7 +336,106 @@
       if (input) { input.value = ""; input.focus(); }
       syncClearBtn("");
       SEARCH_Q = "";
+      AUTO_JUMP = false;
       renderDashboard();
+    }
+
+    let AUTO_JUMP = false;
+    let SEARCH_MARKS = [];
+    let MARK_INDEX = -1;
+
+    function scrollToEl(el) {
+      if (!el || typeof el.scrollIntoView !== "function") return;
+      try { el.scrollIntoView({ behavior: "smooth", block: "center" }); }
+      catch (e) { el.scrollIntoView(); }
+    }
+    function flashEl(el) {
+      if (!el || !el.classList) return;
+      el.classList.remove("jump-flash");
+      if (typeof el.offsetWidth === "number") { void el.offsetWidth; }
+      el.classList.add("jump-flash");
+      if (typeof setTimeout === "function") {
+        setTimeout(() => { if (el.classList) el.classList.remove("jump-flash"); }, 1000);
+      }
+    }
+    function markPagerHtml() {
+      const n = SEARCH_MARKS.length;
+      if (!n) return "";
+      const cur = MARK_INDEX >= 0 ? MARK_INDEX + 1 : 1;
+      return `<div class="search-pager">
+        <button class="jump-step" id="markPrevBtn" onclick="stepMark(-1)">이전 ↑</button>
+        <button class="jump-step primary" id="markNextBtn" onclick="stepMark(1)">다음 결과 ↓ <span class="cnt" id="markCount">(${cur}/${n})</span></button>
+      </div>`;
+    }
+    function updateMarkPager() {
+      const el = document.getElementById("markCount");
+      if (!el) return;
+      const n = SEARCH_MARKS.length;
+      const cur = MARK_INDEX >= 0 ? MARK_INDEX + 1 : 1;
+      el.textContent = `(${cur}/${n})`;
+    }
+    function setActiveMark(idx) {
+      SEARCH_MARKS.forEach((m, i) => { if (m && m.classList) m.classList.toggle("active", i === idx); });
+      MARK_INDEX = idx;
+    }
+    function jumpToMark(idx) {
+      const n = SEARCH_MARKS.length;
+      if (!n) return;
+      const i = ((Number(idx) || 0) % n + n) % n;
+      setActiveMark(i);
+      const m = SEARCH_MARKS[i];
+      scrollToEl(m);
+      const wrap = m && m.closest
+        ? (m.closest(".metric") || m.closest(".auto-row") || m.closest(".card") || m)
+        : m;
+      flashEl(wrap);
+      updateMarkPager();
+    }
+    function stepMark(delta) {
+      const n = SEARCH_MARKS.length;
+      if (!n) return;
+      if (MARK_INDEX < 0) { jumpToMark(delta < 0 ? n - 1 : 0); return; }
+      jumpToMark(MARK_INDEX + delta);
+    }
+    function jumpToCard(cardIdx) {
+      const box = document.getElementById("contentBox");
+      if (!box) return;
+      const cardEl = box.querySelector(`.card[data-card-idx="${cardIdx}"]`);
+      if (!cardEl) return;
+      const mark = cardEl.querySelector("mark");
+      if (mark) {
+        const mi = SEARCH_MARKS.indexOf(mark);
+        if (mi >= 0) setActiveMark(mi);
+      }
+      scrollToEl(mark || cardEl);
+      flashEl(cardEl);
+      updateMarkPager();
+    }
+    function matchedMetricLabel(c) {
+      const ms = c.metrics || [];
+      for (const m of ms) {
+        if (hl(m.label).indexOf("<mark>") >= 0) return String(m.label || "").split(" (")[0].trim();
+      }
+      for (const m of ms) {
+        if (hl(String(m.label || "") + " " + String(m.sub || "")).indexOf("<mark>") >= 0) return String(m.label || "").split(" (")[0].trim();
+      }
+      return "";
+    }
+    function searchChipHtml(c, idx) {
+      const mm = matchedMetricLabel(c);
+      return `<button class="jump-chip" onclick="jumpToCard(${idx})">${hl(c.name)}${mm ? ` · ${hl(mm)}` : ""} ↓</button>`;
+    }
+    function refreshSearchNav() {
+      const box = document.getElementById("contentBox");
+      SEARCH_MARKS = (box && box.querySelectorAll) ? Array.from(box.querySelectorAll(".card mark")) : [];
+      MARK_INDEX = -1;
+      const slot = document.getElementById("markPagerSlot");
+      if (slot) slot.innerHTML = markPagerHtml();
+      const jumpsEl = document.getElementById("searchJumps");
+      if (jumpsEl) {
+        const chipCount = jumpsEl.querySelectorAll ? jumpsEl.querySelectorAll(".jump-chip").length : 0;
+        jumpsEl.style.display = (chipCount || SEARCH_MARKS.length) ? "" : "none";
+      }
     }
 
     async function fetchDashboard() {
@@ -374,7 +495,13 @@
       if (statusEl) {
         if (q) {
           statusEl.style.display = "block";
-          statusEl.innerHTML = `🔍 '<b>${esc(q)}</b>' 검색 결과 <b>${cards.length}장</b>`;
+          statusEl.innerHTML = `
+            <div class="search-status-line">🔍 '<b>${esc(q)}</b>' 검색 결과 <b>${cards.length}장</b></div>
+            <div class="search-jumps" id="searchJumps">
+              ${cards.map((c, i) => searchChipHtml(c, i)).join("")}
+              <span id="markPagerSlot" style="display:contents"></span>
+            </div>
+          `;
         } else {
           statusEl.style.display = "none";
           statusEl.innerHTML = "";
@@ -389,10 +516,10 @@
             <div style="font-size:15px;font-weight:800;opacity:0.9">총 혜택 ${fmt(totalBenefit)}원+</div>
           </div>
           ${cards.length ? `<div class="hero-grid">
-            ${cards.map(c => {
+            ${cards.map((c, idx) => {
               const rem = primaryRemain(c);
               return `
-              <div class="hero-item">
+              <div class="hero-item" role="button" tabindex="0" data-card-idx="${idx}" onclick="jumpToCard(${idx})" onkeydown="if(event.key==='Enter'){jumpToCard(${idx});}">
                 <span class="k">${hl(c.name)}</span>
                 <span class="v">${fmt(c.spend_num)}${esc(c.spend_suffix || "")}원 · 혜택 ${fmt(c.benefit_num)}${esc(c.benefit_unit || "원")}</span>
                 ${c.benefit_sub ? `<span class="k">${hl(c.benefit_sub)}</span>` : ""}
@@ -403,8 +530,8 @@
         </div>
       `;
 
-      const cardsHtml = cards.length ? cards.map(c => `
-        <div class="card">
+      const cardsHtml = cards.length ? cards.map((c, idx) => `
+        <div class="card" data-card-idx="${idx}">
           <div class="card-banner ${esc(c.theme || "theme-kb-biz")}">
             <div class="card-chip-row">
               <div class="ic-chip"></div>
@@ -508,6 +635,18 @@
         if (gi) gi.value = prevGas;
       }
       updateGasCalc();
+
+      const shouldJump = AUTO_JUMP && !!q;
+      AUTO_JUMP = false;
+      refreshSearchNav();
+      if (shouldJump) {
+        const doJump = () => {
+          if (SEARCH_MARKS.length) jumpToMark(0);
+          else if (cards.length) jumpToCard(0);
+        };
+        if (typeof requestAnimationFrame === "function") requestAnimationFrame(doJump);
+        else doJump();
+      }
     }
 
     function openWebhookModal() {
