@@ -3732,20 +3732,46 @@ def _parse_amount(text: str) -> int:
     return int(m.group(1).replace(",", ""))
 
 
+# 승인·결제 등 실사용 알림에 반드시 들어가는 핵심 키워드
+_CARD_PAYMENT_STRONG_KEYWORDS = ("승인", "결제", "취소", "일시불", "할부")
+# 핵심 키워드 외에 결제 알림에서 허용하는 보조 키워드
+_CARD_PAYMENT_KEYWORDS = _CARD_PAYMENT_STRONG_KEYWORDS + ("출금", "사용", "누적", "할인내역", "이용")
+# 광고·이벤트·홍보성 푸시를 걸러내는 키워드
+_CARD_PROMO_KEYWORDS = (
+    "광고", "쿠폰", "이벤트", "당첨", "응모", "증정", "경품",
+    "캐시백", "리워드", "무료", "혜택", "초대",
+)
+
+
+def _is_card_payment_notice(raw: str) -> bool:
+    """카드 승인·결제·취소 알림인지 판별한다. 광고·이벤트 푸시는 False."""
+    if "(광고)" in raw or "[광고]" in raw or "수신거부" in raw:
+        return False
+    has_strong = any(k in raw for k in _CARD_PAYMENT_STRONG_KEYWORDS)
+    if not any(k in raw for k in _CARD_PAYMENT_KEYWORDS):
+        return False
+    # 핵심 결제 키워드 없이 홍보 문구만 있는 경우 차단
+    if any(k in raw for k in _CARD_PROMO_KEYWORDS) and not has_strong:
+        return False
+    return True
+
+
 def _apply_card_alert(dash: Dict[str, Any], app: str, text: str) -> Dict[str, Any]:
     raw = (text or "").strip()
     app_l = (app or "").lower()
     amt = _parse_amount(raw)
     if amt <= 0:
         return {"matched": False, "reason": "금액 없음"}
+    if not _is_card_payment_notice(raw):
+        return {"matched": False, "reason": "결제·승인 알림 아님"}
 
     card_id = None
-    if "우리" in app_l or "0208" in raw:
+    if any(k in app_l for k in ("우리", "woori")) or "0208" in raw or "0208" in app_l:
         card_id = "woori-super"
-    elif "monimo" in app_l or "삼성" in raw or "4769" in raw:
+    elif any(k in app_l for k in ("monimo", "samsung", "smcard", "삼성")) or "삼성" in raw or "4769" in raw:
         card_id = "samsung-biz"
-    elif "kb" in app_l or "국민" in raw or "0055" in raw or "7056" in raw:
-        card_id = "kb-all" if "0055" in raw else "kb-biz"
+    elif any(k in app_l for k in ("kb", "국민", "0055", "7056")) or "국민" in raw or "0055" in raw or "7056" in raw:
+        card_id = "kb-all" if ("0055" in raw or "0055" in app_l) else "kb-biz"
 
     if not card_id:
         return {"matched": False, "reason": "대상 카드 아님"}
@@ -3851,7 +3877,10 @@ def _apply_card_alert(dash: Dict[str, Any], app: str, text: str) -> Dict[str, An
         "text": raw[:140],
         "discount_only": is_discount_only,
     })
-    dash["recent_alerts"] = recent[:20]
+    # 최근 35일(약 1달+여유) 내역 보관, 안전 상한 500건. ts 없는 옛 항목도 유지.
+    cutoff = now_ts - 35 * 86400
+    recent = [r for r in recent if r.get("ts") is None or int(r.get("ts")) >= cutoff]
+    dash["recent_alerts"] = recent[:500]
     return {"matched": True, "card_id": card_id, "amount": amt, "updated_at": now_kst}
 
 

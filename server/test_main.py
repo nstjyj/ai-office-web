@@ -1230,3 +1230,172 @@ def test_openrouter_429_stops_fallback(monkeypatch):
         main._ask_direct("openrouter", "질문")
     assert len(calls) == 1 and calls[0][1] == 40
     assert main.DIRECT_WORKER_MODELS["openrouter"][0] == "openrouter/free"
+
+
+# ---------------------------------------------------------------------------
+# 실시간 카드판: 광고 알림 필터 & 영문 패키지명 매칭
+# ---------------------------------------------------------------------------
+
+def _card(dash, card_id):
+    return next(c for c in dash["cards"] if c["id"] == card_id)
+
+
+def test_card_alert_rejects_ad_push_with_coupon_amount():
+    dash = main._default_card_dashboard()
+    before = {c["id"]: c["spend_num"] for c in dash["cards"]}
+    res = main._apply_card_alert(dash, "우리카드", "(광고) 우리카드 최대 10,000원 쿠폰 증정! 지금 확인하세요")
+    assert res == {"matched": False, "reason": "결제·승인 알림 아님"}
+    assert {c["id"]: c["spend_num"] for c in dash["cards"]} == before
+    assert dash["recent_alerts"] == []
+
+
+def test_card_alert_rejects_unsubscribe_and_promo_only_texts():
+    dash = main._default_card_dashboard()
+    # 수신거부 문구가 있으면 결제 키워드가 있어도 무조건 제외
+    r1 = main._apply_card_alert(dash, "삼성카드", "삼성카드 10,000원 결제 이벤트 안내 (수신거부: 080-000-0000)")
+    assert r1 == {"matched": False, "reason": "결제·승인 알림 아님"}
+    # 핵심 결제 키워드 없이 쿠폰·이벤트 홍보만 있는 경우 제외
+    r2 = main._apply_card_alert(dash, "monimo", "모니모 10,000원 캐시백 이벤트 응모하고 쿠폰 받아가세요")
+    assert r2 == {"matched": False, "reason": "결제·승인 알림 아님"}
+    # 결제 관련 키워드가 아예 없는 경우 제외
+    r3 = main._apply_card_alert(dash, "KB Pay", "KB국민카드 10,000원 안내")
+    assert r3 == {"matched": False, "reason": "결제·승인 알림 아님"}
+    # 금액이 없는 알림은 기존대로 금액 없음
+    r4 = main._apply_card_alert(dash, "우리카드", "우리카드 승인 알림")
+    assert r4 == {"matched": False, "reason": "금액 없음"}
+    assert dash["recent_alerts"] == []
+    assert main._apply_card_alert(dash, "우리카드", "(광고) 5,000원 할인 쿠폰") == {"matched": False, "reason": "결제·승인 알림 아님"}
+
+
+def test_card_alert_passes_macrodroid_korean_app_names():
+    # 우리카드 (한글 앱명 + 카드번호 0208)
+    dash = main._default_card_dashboard()
+    before = _card(dash, "woori-super")["spend_num"]
+    r = main._apply_card_alert(dash, "우리카드", "우리카드(0208) 12/21 12:34 청량리롯데시네마 10,500원 일시불 승인")
+    assert r["matched"] and r["card_id"] == "woori-super" and r["amount"] == 10500
+    assert _card(dash, "woori-super")["spend_num"] == before + 10500
+
+    # KB Pay · KB 비즈 티타늄(7056)
+    dash = main._default_card_dashboard()
+    before = _card(dash, "kb-biz")["spend_num"]
+    r = main._apply_card_alert(dash, "KB Pay", "KB국민카드(7056) 12/21 13:00 G마켓 32,340원 일시불 승인")
+    assert r["matched"] and r["card_id"] == "kb-biz" and r["amount"] == 32340
+    assert _card(dash, "kb-biz")["spend_num"] == before + 32340
+
+    # KB Pay · KB ALL point(0055)
+    dash = main._default_card_dashboard()
+    before = _card(dash, "kb-all")["spend_num"]
+    r = main._apply_card_alert(dash, "KB Pay", "KB국민카드(0055) 건강보험 420,638원 결제")
+    assert r["matched"] and r["card_id"] == "kb-all" and r["amount"] == 420638
+    assert _card(dash, "kb-all")["spend_num"] == before + 420638
+
+    # 모니모 · 삼성 BIZ iD SELECT(4769)
+    dash = main._default_card_dashboard()
+    before = _card(dash, "samsung-biz")["spend_num"]
+    r = main._apply_card_alert(dash, "모니모", "삼성 BIZ iD SELECT(4769) 네이버페이 17,100원 일시불 승인")
+    assert r["matched"] and r["card_id"] == "samsung-biz" and r["amount"] == 17100
+    assert _card(dash, "samsung-biz")["spend_num"] == before + 17100
+
+
+def test_card_alert_discount_notice_preserved():
+    dash = main._default_card_dashboard()
+    before = _card(dash, "kb-biz")["spend_num"]
+    text = "KB국민카드 할인내역 안내\n12/18 지마켓\n결제금액 32,340원\n할인금액 970원"
+    r = main._apply_card_alert(dash, "KB Pay", text)
+    assert r["matched"] and r["card_id"] == "kb-biz" and r["amount"] == 32340
+    assert _card(dash, "kb-biz")["spend_num"] == before
+    assert dash["recent_alerts"][0]["discount_only"] is True
+
+
+def test_card_alert_matches_english_package_names():
+    # Automate가 넘기는 영문 패키지명 (app 필드)
+    cases = [
+        ("com.wooricard.smartapp", "12/21 12:00 편의점 5,000원 일시불 승인", "woori-super"),
+        ("com.wooricard.wpay", "12/21 12:01 편의점 6,000원 일시불 승인", "woori-super"),
+        ("kr.co.samsungcard.mpocket", "네이버페이 17,100원 일시불 승인", "samsung-biz"),
+        ("net.ib.android.smcard", "네이버페이 19,800원 일시불 승인", "samsung-biz"),
+        ("com.kbcard.cxh.appcard", "7056 G마켓 32,340원 일시불 승인", "kb-biz"),
+        ("com.kbcard.cxh.appcard", "0055 건강보험 420,638원 결제", "kb-all"),
+    ]
+    for app, text, expected in cases:
+        dash = main._default_card_dashboard()
+        r = main._apply_card_alert(dash, app, text)
+        assert r.get("matched") is True, (app, text, r)
+        assert r.get("card_id") == expected, (app, text, r)
+
+
+def test_card_alert_endpoint_with_package_name_and_ad(client, monkeypatch):
+    store = {}
+    monkeypatch.setattr(main, "_db_enabled", lambda: True)
+    monkeypatch.setattr(main, "_kv_get", lambda key: store.get(key))
+    monkeypatch.setattr(main, "_kv_set", lambda key, value: store.__setitem__(key, value))
+    token = main._card_webhook_token()
+    headers = {"X-Card-Token": token}
+    ad = client.post(
+        "/api/cards/alert",
+        headers=headers,
+        json={"app": "com.wooricard.smartapp", "text": "(광고) 최대 10,000원 쿠폰 증정!", "token": token},
+    )
+    assert ad.status_code == 200
+    assert ad.json()["matched"] is False and ad.json()["reason"] == "결제·승인 알림 아님"
+
+    ok = client.post(
+        "/api/cards/alert",
+        headers=headers,
+        json={"app": "com.wooricard.smartapp", "text": "12/21 12:00 편의점 5,000원 일시불 승인", "token": token},
+    )
+    assert ok.status_code == 200
+    body = ok.json()
+    assert body["matched"] is True and body["card_id"] == "woori-super" and body["amount"] == 5000
+
+    dash = client.get("/api/cards/dashboard", headers=API_HEADERS).json()["dashboard"]
+    woori = next(c for c in dash["cards"] if c["id"] == "woori-super")
+    default_woori = next(c for c in main._default_card_dashboard()["cards"] if c["id"] == "woori-super")
+    assert woori["spend_num"] == default_woori["spend_num"] + 5000
+    assert len(dash["recent_alerts"]) == 1
+
+
+def test_card_alert_keeps_more_than_20_recent_alerts():
+    import time as _time
+    dash = main._default_card_dashboard()
+    for i in range(26):
+        r = main._apply_card_alert(
+            dash, "우리카드", f"우리카드(0208) 12/21 12:{i:02d} 편의점 {1000 + i * 10:,}원 일시불 승인"
+        )
+        assert r["matched"] is True
+    # 기존 [:20] 제한에 걸리지 않고 26건 모두 유지
+    assert len(dash["recent_alerts"]) == 26
+    assert dash["recent_alerts"][0]["amount"] == 1000 + 25 * 10
+
+
+def test_card_alert_retention_35_days_and_legacy_entries():
+    import time as _time
+    now = int(_time.time())
+    dash = main._default_card_dashboard()
+    dash["recent_alerts"] = [
+        {"ts": now - 36 * 86400, "time": "old", "card_id": "woori-super", "card_name": "x", "amount": 1111, "text": "36일 전"},
+        {"ts": now - 10 * 86400, "time": "recent", "card_id": "woori-super", "card_name": "x", "amount": 2222, "text": "10일 전"},
+        {"time": "legacy", "card_id": "woori-super", "card_name": "x", "amount": 3333, "text": "ts 없음"},
+    ]
+    r = main._apply_card_alert(dash, "우리카드", "우리카드(0208) 12/21 12:00 편의점 5,000원 일시불 승인")
+    assert r["matched"] is True
+    texts = [a["text"] for a in dash["recent_alerts"]]
+    assert "36일 전" not in texts
+    assert "10일 전" in texts
+    assert "ts 없음" in texts
+    assert any("편의점 5,000원" in t for t in texts)
+    assert len(dash["recent_alerts"]) == 3
+
+
+def test_card_alert_retention_500_cap():
+    import time as _time
+    now = int(_time.time())
+    dash = main._default_card_dashboard()
+    dash["recent_alerts"] = [
+        {"ts": now - i, "time": f"t{i}", "card_id": "woori-super", "card_name": "x", "amount": 9000 + i, "text": f"기존 {i}"}
+        for i in range(1, 520)
+    ]
+    r = main._apply_card_alert(dash, "우리카드", "우리카드(0208) 12/21 12:00 편의점 5,000원 일시불 승인")
+    assert r["matched"] is True
+    assert len(dash["recent_alerts"]) == 500
+    assert dash["recent_alerts"][0]["amount"] == 5000
