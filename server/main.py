@@ -3898,6 +3898,108 @@ def _refresh_toss_subs(dash: Dict[str, Any]) -> None:
         m_offline["sub"] = f"{_TOSS_OFFLINE_SUB} · {summary}"
 
 
+# KB 비즈 티타늄 혜택 분류 (KB 약관 기준)
+# - Biz Favorite: 온라인 6대몰 15% · 대형마트 15% · 주유 120P/L.
+#   적립을 받은 이용건(매출 전체)은 전월 실적 제외 → 이미 한도 소진(0P)인 건만 전월 실적(kb-perf)으로 보낸다.
+# - Biz Basic(납부지원): 통신요금은 적립 여부·한도와 무관하게 전월 실적 인정,
+#   전기·수도·4대보험은 각종 세금·공과금이라 적립 여부와 무관하게 전월 실적 제외.
+_KB_ONLINE_KEYWORDS = ("G마켓", "지마켓", "옥션", "11번가", "SSG", "롯데ON", "롯데온", "신세계", "롯데쇼핑")
+_KB_MART_KEYWORDS = ("이마트", "홈플러스", "롯데마트", "하나로")
+_KB_OIL_KEYWORDS = ("주유", "SK에너지", "GS칼텍스")
+_KB_TELECOM_KEYWORDS = (
+    "SKT", "SK텔레콤", "SK브로드밴드", "SKB", "SK텔링크",
+    "LG U+", "LGU+", "LG유플러스", "유플러스", "헬로비전",
+    "프리텔레콤", "알뜰폰", "통신요금", "통신비",
+)
+_KB_UTILITY_KEYWORDS = (
+    "한전", "한국전력", "전기요금", "전기", "수도요금", "상수도", "수도",
+    "국민건강보험", "건강보험", "4대보험", "국민연금", "고용보험", "산재보험",
+)
+_KB_FAVORITE_LABELS = {"kb-online": "온라인 15%", "kb-mart": "대형마트 15%", "kb-oil": "주유"}
+_KB_PERF_ROUTED_MARKER = "한도소진→실적"
+
+
+def _kb_metric(card: Dict[str, Any], metric_id: str) -> Optional[Dict[str, Any]]:
+    return next((x for x in card.get("metrics", []) if x.get("id") == metric_id), None)
+
+
+def _kb_metric_exhausted(metric: Dict[str, Any]) -> bool:
+    """KB 혜택 한도가 이미 소진돼 이번 결제가 0P 적립이 되는 상태인지."""
+    if metric.get("full") is True:
+        return True
+    limit = int(metric.get("limit_num") or 0)
+    return limit > 0 and int(metric.get("used_num") or 0) >= limit
+
+
+def _kb_is_telecom(raw: str) -> bool:
+    if any(k in raw for k in _KB_TELECOM_KEYWORDS):
+        return True
+    # 'KT'는 'SKT'·'KTX' 같은 다른 영문 안에 우연히 들어가는 경우를 빼고 단독으로만 본다.
+    return re.search(r"(?<![A-Za-z])KT(?![A-Za-z])", raw) is not None
+
+
+def _add_kb_perf(card: Dict[str, Any], amt: int, exhausted_metric_id: Optional[str] = None) -> None:
+    """KB 비즈 티타늄 전월 실적 인정(kb-perf)에 합산. 한도 소진으로 넘어온 건은 sub에 짧게 남긴다."""
+    perf = _kb_metric(card, "kb-perf")
+    if not perf:
+        return
+    perf["used_num"] = int(perf.get("used_num") or 0) + amt
+    if not exhausted_metric_id:
+        return
+    label = _KB_FAVORITE_LABELS.get(exhausted_metric_id, exhausted_metric_id)
+    note = f"{label} {amt:,}원"
+    sub = str(perf.get("sub") or "")
+    marker = f" · {_KB_PERF_ROUTED_MARKER}: "
+    if marker in sub:
+        base, rest = sub.split(marker, 1)
+        notes = [n for n in rest.split(" / ") if n]
+    else:
+        base, notes = sub, []
+    notes.append(note)
+    prefix = base + marker if base else f"{_KB_PERF_ROUTED_MARKER}: "
+    perf["sub"] = prefix + " / ".join(notes[-3:])
+
+
+def _apply_kb_favorite(card: Dict[str, Any], metric_id: str, amt: int) -> None:
+    """KB Biz Favorite(온라인 15%·대형마트 15%·주유) 처리.
+
+    이미 한도 소진(full 또는 used_num >= limit_num)이면 이번 결제는 0P → kb-perf로 보낸다.
+    한도가 남아 있으면 혜택 칸에 합산하고, 이번 결제로 한도에 닿으면 full=True로 표시한다.
+    (이번 결제로 일부라도 적립받아 한도를 넘긴 건은 약관상 전월 실적 제외라 혜택 칸에 남긴다.)
+    """
+    metric = _kb_metric(card, metric_id)
+    if not metric or _kb_metric_exhausted(metric):
+        _add_kb_perf(card, amt, exhausted_metric_id=metric_id)
+        return
+    prev_used = int(metric.get("used_num") or 0)
+    new_used = prev_used + amt
+    metric["used_num"] = new_used
+    if metric_id in ("kb-online", "kb-mart"):
+        cap = 20000
+        add_ben = max(0, min(cap, int(new_used * 0.15)) - min(cap, int(prev_used * 0.15)))
+        card["benefit_num"] = int(card.get("benefit_num") or 0) + add_ben
+    # 주유(리터당 120P)는 금액 비례 계산을 하지 않고 한도 사용액만 누적한다.
+    limit = int(metric.get("limit_num") or 0)
+    if limit > 0 and new_used >= limit:
+        metric["full"] = True
+
+
+def _apply_kb_tel(card: Dict[str, Any], amt: int) -> None:
+    """KB Biz Basic 납부지원 10%(월 1만P): 통신·전기·4대보험 사용액 누적과 적립 한도만 관리한다."""
+    metric = _kb_metric(card, "kb-tel")
+    if not metric:
+        return
+    prev_used = int(metric.get("used_num") or 0)
+    new_used = prev_used + amt
+    metric["used_num"] = new_used
+    cap = 10000
+    add_ben = max(0, min(cap, int(new_used * 0.10)) - min(cap, int(prev_used * 0.10)))
+    card["benefit_num"] = int(card.get("benefit_num") or 0) + add_ben
+    limit = int(metric.get("limit_num") or 0)
+    if limit > 0 and new_used >= limit:
+        metric["full"] = True
+
+
 def _apply_card_alert(dash: Dict[str, Any], app: str, text: str) -> Dict[str, Any]:
     raw = (text or "").strip()
     app_l = (app or "").lower()
@@ -3975,32 +4077,34 @@ def _apply_card_alert(dash: Dict[str, Any], app: str, text: str) -> Dict[str, An
                     add_ben = max(0, min(10000, int(ops["used_num"] * 0.03)) - min(10000, int(prev_used * 0.03)))
                     target_card["benefit_num"] = int(target_card.get("benefit_num") or 0) + add_ben
 
-    elif card_id == "kb-biz":
-        is_online = any(k in raw for k in ("G마켓", "지마켓", "옥션", "11번가", "SSG", "롯데ON", "롯데온", "신세계", "롯데쇼핑"))
-        is_mart = any(k in raw for k in ("이마트", "홈플러스", "롯데마트", "하나로"))
-        is_oil = any(k in raw for k in ("주유", "SK에너지", "GS칼텍스"))
-        if is_online and amt >= 10000:
-            m = next((x for x in target_card.get("metrics", []) if x.get("id") == "kb-online"), None)
-            if m:
-                prev_u = int(m.get("used_num") or 0)
-                m["used_num"] = prev_u + amt
-                add_ben = max(0, min(20000, int(m["used_num"] * 0.15)) - min(20000, int(prev_u * 0.15)))
-                target_card["benefit_num"] = int(target_card.get("benefit_num") or 0) + add_ben
-        elif is_mart and amt >= 10000:
-            m = next((x for x in target_card.get("metrics", []) if x.get("id") == "kb-mart"), None)
-            if m:
-                prev_u = int(m.get("used_num") or 0)
-                m["used_num"] = prev_u + amt
-                add_ben = max(0, min(20000, int(m["used_num"] * 0.15)) - min(20000, int(prev_u * 0.15)))
-                target_card["benefit_num"] = int(target_card.get("benefit_num") or 0) + add_ben
-        elif is_oil and amt >= 10000:
-            m = next((x for x in target_card.get("metrics", []) if x.get("id") == "kb-oil"), None)
-            if m:
-                m["used_num"] = int(m.get("used_num") or 0) + amt
+    elif card_id == "kb-biz" and not is_discount_only:
+        is_online = any(k in raw for k in _KB_ONLINE_KEYWORDS)
+        is_mart = any(k in raw for k in _KB_MART_KEYWORDS)
+        is_oil = any(k in raw for k in _KB_OIL_KEYWORDS)
+        if is_online:
+            if amt >= 10000:
+                _apply_kb_favorite(target_card, "kb-online", amt)
+            else:
+                _add_kb_perf(target_card, amt)
+        elif is_mart:
+            if amt >= 10000:
+                _apply_kb_favorite(target_card, "kb-mart", amt)
+            else:
+                _add_kb_perf(target_card, amt)
+        elif is_oil:
+            if amt >= 10000:
+                _apply_kb_favorite(target_card, "kb-oil", amt)
+            else:
+                _add_kb_perf(target_card, amt)
+        elif _kb_is_telecom(raw):
+            # Biz Basic 통신요금: 10% 적립 여부·한도와 무관하게 전월 실적 인정
+            _apply_kb_tel(target_card, amt)
+            _add_kb_perf(target_card, amt)
+        elif any(k in raw for k in _KB_UTILITY_KEYWORDS):
+            # 전기·수도·4대보험 = 각종 세금·공과금: 납부지원 10% 대상이지만 전월 실적 제외
+            _apply_kb_tel(target_card, amt)
         else:
-            perf = next((x for x in target_card.get("metrics", []) if x.get("id") == "kb-perf"), None)
-            if perf:
-                perf["used_num"] = int(perf.get("used_num") or 0) + amt
+            _add_kb_perf(target_card, amt)
 
     elif card_id == "kb-all":
         if any(k in raw for k in ("건강보험", "국민연금", "고용보험", "산재보험", "4대")):

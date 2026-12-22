@@ -1557,3 +1557,212 @@ def test_load_card_dashboard_merges_toss_check_without_touching_existing():
         main._db_enabled = orig_db_enabled
         main._kv_get = orig_kv_get
         main._kv_set = orig_kv_set
+
+
+# ---------------------------------------------------------------------------
+# KB 비즈 티타늄: Biz Favorite·Biz Basic 한도 소진/실적 라우팅
+# ---------------------------------------------------------------------------
+
+def _kb_metric(dash, metric_id):
+    return next(m for m in _card(dash, "kb-biz")["metrics"] if m["id"] == metric_id)
+
+
+def test_kb_biz_online_below_limit_accrues_to_online():
+    dash = main._default_card_dashboard()
+    online = _kb_metric(dash, "kb-online")
+    online["used_num"] = 50000
+    online.pop("full", None)
+    perf = _kb_metric(dash, "kb-perf")
+    kb = _card(dash, "kb-biz")
+    perf_before, ben_before = perf["used_num"], kb["benefit_num"]
+
+    r = main._apply_card_alert(dash, "KB Pay", "KB국민카드(7056) 12/22 13:00 G마켓 32,340원 일시불 승인")
+    assert r["matched"] and r["card_id"] == "kb-biz" and r["amount"] == 32340
+    assert online["used_num"] == 50000 + 32340
+    assert not online.get("full")
+    assert perf["used_num"] == perf_before
+    assert kb["benefit_num"] == ben_before + (int(82340 * 0.15) - int(50000 * 0.15))
+
+
+def test_kb_biz_online_crossing_limit_marks_full_and_excludes_from_perf():
+    dash = main._default_card_dashboard()
+    online = _kb_metric(dash, "kb-online")
+    online["used_num"] = 120000
+    online.pop("full", None)
+    perf = _kb_metric(dash, "kb-perf")
+    kb = _card(dash, "kb-biz")
+    perf_before, ben_before = perf["used_num"], kb["benefit_num"]
+
+    # 한도(133,333) 미만에서 일부 적립(2,000P)받아 한도에 닿음 → 이 건은 온라인 칸에 남기고 full, 실적 제외
+    r = main._apply_card_alert(dash, "KB Pay", "KB국민카드(7056) 12/22 13:00 G마켓 32,340원 일시불 승인")
+    assert r["matched"]
+    assert online["used_num"] == 120000 + 32340
+    assert online.get("full") is True
+    assert perf["used_num"] == perf_before
+    assert kb["benefit_num"] == ben_before + (20000 - int(120000 * 0.15))
+
+    # 그 다음 결제건부터 kb-perf(전월 실적 인정)로 보낸다
+    r2 = main._apply_card_alert(dash, "KB Pay", "KB국민카드(7056) 12/22 13:05 옥션 49,140원 일시불 승인")
+    assert r2["matched"]
+    assert online["used_num"] == 120000 + 32340
+    assert perf["used_num"] == perf_before + 49140
+    assert "한도소진→실적" in perf["sub"] and "49,140원" in perf["sub"]
+
+
+def test_kb_biz_online_exhausted_routes_to_perf():
+    dash = main._default_card_dashboard()
+    online = _kb_metric(dash, "kb-online")
+    assert online.get("full") is True and online["used_num"] == 242263
+    perf = _kb_metric(dash, "kb-perf")
+    kb = _card(dash, "kb-biz")
+    perf_before, ben_before = perf["used_num"], kb["benefit_num"]
+
+    r = main._apply_card_alert(
+        dash, "KB Pay", "KB Pay KB국민카드7056승인 장*제님 85,190원 일시불 12/22 23:55 G마켓 누적1,798,733원"
+    )
+    assert r["matched"] and r["card_id"] == "kb-biz" and r["amount"] == 85190
+    assert online["used_num"] == 242263 and online.get("full") is True
+    assert perf["used_num"] == perf_before + 85190
+    assert kb["benefit_num"] == ben_before
+    assert "한도소진→실적" in perf["sub"] and "85,190원" in perf["sub"]
+
+
+def test_kb_biz_online_used_ge_limit_without_full_flag_routes_to_perf():
+    dash = main._default_card_dashboard()
+    online = _kb_metric(dash, "kb-online")
+    online["used_num"] = 133333
+    online.pop("full", None)
+    perf = _kb_metric(dash, "kb-perf")
+    perf_before = perf["used_num"]
+
+    r = main._apply_card_alert(dash, "KB Pay", "KB국민카드(7056) 12/22 13:00 옥션 49,140원 일시불 승인")
+    assert r["matched"]
+    assert online["used_num"] == 133333
+    assert perf["used_num"] == perf_before + 49140
+
+
+def test_kb_biz_mart_below_limit_then_exhausted():
+    dash = main._default_card_dashboard()
+    mart = _kb_metric(dash, "kb-mart")
+    perf = _kb_metric(dash, "kb-perf")
+    perf_before = perf["used_num"]
+
+    r = main._apply_card_alert(dash, "KB Pay", "KB국민카드(7056) 12/22 14:00 이마트 20,000원 일시불 승인")
+    assert r["matched"]
+    assert mart["used_num"] == 20000 and not mart.get("full")
+    assert perf["used_num"] == perf_before
+
+    mart["used_num"] = 133333
+    mart["full"] = True
+    r2 = main._apply_card_alert(dash, "KB Pay", "KB국민카드(7056) 12/22 14:05 홈플러스 15,000원 일시불 승인")
+    assert r2["matched"]
+    assert mart["used_num"] == 133333
+    assert perf["used_num"] == perf_before + 15000
+    assert "대형마트 15%" in perf["sub"]
+
+
+def test_kb_biz_oil_below_limit_then_exhausted():
+    dash = main._default_card_dashboard()
+    oil = _kb_metric(dash, "kb-oil")
+    perf = _kb_metric(dash, "kb-perf")
+    perf_before = perf["used_num"]
+    assert oil["used_num"] == 90340
+
+    r = main._apply_card_alert(dash, "KB Pay", "KB국민카드(7056) 12/22 15:00 SK에너지 주유 50,000원 일시불 승인")
+    assert r["matched"]
+    assert oil["used_num"] == 90340 + 50000
+    assert perf["used_num"] == perf_before
+
+    oil["used_num"] = 300000
+    oil.pop("full", None)
+    r2 = main._apply_card_alert(dash, "KB Pay", "KB국민카드(7056) 12/22 15:05 GS칼텍스 주유 40,000원 일시불 승인")
+    assert r2["matched"]
+    assert oil["used_num"] == 300000
+    assert perf["used_num"] == perf_before + 40000
+
+
+def test_kb_biz_telecom_counts_for_perf_even_when_tel_full():
+    dash = main._default_card_dashboard()
+    tel = _kb_metric(dash, "kb-tel")
+    perf = _kb_metric(dash, "kb-perf")
+    kb = _card(dash, "kb-biz")
+    assert tel.get("full") is True
+    perf_before, ben_before = perf["used_num"], kb["benefit_num"]
+
+    r = main._apply_card_alert(dash, "KB Pay", "KB Pay KB국민카드7056 승인 / 장*제 / 62,370원 12/21 / SK브로드밴드(주)")
+    assert r["matched"] and r["card_id"] == "kb-biz"
+    assert perf["used_num"] == perf_before + 62370
+    assert kb["benefit_num"] == ben_before  # 한도 소진이라 추가 적립 0P
+    assert tel["used_num"] == 301160 + 62370
+
+
+def test_kb_biz_utility_excluded_from_perf_even_when_tel_full():
+    dash = main._default_card_dashboard()
+    perf = _kb_metric(dash, "kb-perf")
+    tel = _kb_metric(dash, "kb-tel")
+    perf_before = perf["used_num"]
+
+    r1 = main._apply_card_alert(dash, "KB Pay", "KB국민카드(7056) 12/22 09:00 한국전력공사 101,720원 일시불 승인")
+    assert r1["matched"]
+    r2 = main._apply_card_alert(dash, "KB Pay", "KB국민카드(7056) 12/22 09:01 국민건강보험공단 121,564원 일시불 승인")
+    assert r2["matched"]
+    assert perf["used_num"] == perf_before
+    assert tel["used_num"] == 301160 + 101720 + 121564
+
+
+def test_kb_biz_tel_below_limit_accrues_10pct_and_routes_perf_by_type():
+    dash = main._default_card_dashboard()
+    tel = _kb_metric(dash, "kb-tel")
+    tel["used_num"] = 20000
+    tel.pop("full", None)
+    perf = _kb_metric(dash, "kb-perf")
+    kb = _card(dash, "kb-biz")
+    perf_before, ben_before = perf["used_num"], kb["benefit_num"]
+    base_ben_at_20000 = int(20000 * 0.10)
+
+    # 통신요금: 납부지원 10% 적립 + 전월 실적 인정
+    r = main._apply_card_alert(dash, "KB Pay", "KB국민카드(7056) 12/22 10:00 KT 27,740원 일시불 승인")
+    assert r["matched"]
+    assert tel["used_num"] == 47740
+    assert kb["benefit_num"] == ben_before + (int(47740 * 0.10) - base_ben_at_20000)
+    assert perf["used_num"] == perf_before + 27740
+
+    # 전기요금: 납부지원 10% 적립은 하되 전월 실적 제외 (1만P 캡 도달)
+    perf_mid = perf["used_num"]
+    r2 = main._apply_card_alert(dash, "KB Pay", "KB국민카드(7056) 12/22 10:05 한전 101,720원 일시불 승인")
+    assert r2["matched"]
+    assert tel["used_num"] == 47740 + 101720
+    assert tel.get("full") is True
+    assert kb["benefit_num"] == ben_before + (10000 - base_ben_at_20000)
+    assert perf["used_num"] == perf_mid
+
+
+def test_kb_biz_generic_merchant_adds_to_perf():
+    dash = main._default_card_dashboard()
+    perf = _kb_metric(dash, "kb-perf")
+    perf_before = perf["used_num"]
+    r = main._apply_card_alert(dash, "KB Pay", "KB국민카드(7056) 12/22 18:00 해초롱 17,500원 일시불 승인")
+    assert r["matched"]
+    assert perf["used_num"] == perf_before + 17500
+
+
+def test_kb_biz_discount_notice_does_not_touch_metrics():
+    dash = main._default_card_dashboard()
+    online = _kb_metric(dash, "kb-online")
+    perf = _kb_metric(dash, "kb-perf")
+    before = (online["used_num"], perf["used_num"])
+    text = "KB국민카드 할인내역 안내\n12/18 지마켓\n결제금액 32,340원\n할인금액 970원"
+    r = main._apply_card_alert(dash, "KB Pay", text)
+    assert r["matched"] and dash["recent_alerts"][0]["discount_only"] is True
+    assert (online["used_num"], perf["used_num"]) == before
+
+
+def test_kb_biz_ktx_is_not_misread_as_telecom():
+    dash = main._default_card_dashboard()
+    perf = _kb_metric(dash, "kb-perf")
+    tel = _kb_metric(dash, "kb-tel")
+    perf_before, tel_before = perf["used_num"], tel["used_num"]
+    r = main._apply_card_alert(dash, "KB Pay", "KB국민카드(7056) 12/22 19:00 코레일 KTX 50,000원 일시불 승인")
+    assert r["matched"]
+    assert perf["used_num"] == perf_before + 50000
+    assert tel["used_num"] == tel_before
