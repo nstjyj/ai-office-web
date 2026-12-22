@@ -187,6 +187,78 @@
       margin: 0; padding: 12px; border-radius: 12px; background: var(--fill);
       font-size: 12px; overflow-x: auto; white-space: pre-wrap; word-break: break-all;
     }
+
+    /* 📢 상단 마감·수동납부 전광판 */
+    .deadline-banner {
+      border-radius: 16px;
+      padding: 11px 14px;
+      background: var(--card);
+      border: 1px solid rgba(127, 127, 127, 0.22);
+      color: var(--text);
+      position: relative;
+      overflow: hidden;
+    }
+    .deadline-banner.urgent {
+      background: linear-gradient(135deg, #DC2626 0%, #EA580C 100%);
+      border-color: transparent;
+      color: #FFFFFF;
+      box-shadow: 0 6px 16px rgba(220, 38, 38, 0.28);
+    }
+    .deadline-banner.warn {
+      background: linear-gradient(135deg, #1E293B 0%, #334155 100%);
+      border-color: transparent;
+      color: #FFFFFF;
+      box-shadow: 0 5px 14px rgba(15, 23, 42, 0.22);
+    }
+    .deadline-banner.calm { border-left: 5px solid #475569; }
+    .deadline-banner.safe { padding: 9px 14px; border-color: rgba(127, 127, 127, 0.16); }
+    .dl-main { display: flex; align-items: center; gap: 10px; }
+    .dl-dot {
+      width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0;
+      background: #FDE047; box-shadow: 0 0 0 3px rgba(253, 224, 71, 0.30);
+      animation: dlBlink 1.3s ease-in-out infinite;
+    }
+    .deadline-banner.calm .dl-dot { background: #64748B; box-shadow: 0 0 0 3px rgba(100, 116, 139, 0.22); }
+    @keyframes dlBlink { 0%, 100% { opacity: 1; } 50% { opacity: 0.25; } }
+    @media (prefers-reduced-motion: reduce) { .dl-dot { animation: none; } }
+    .dl-badge {
+      flex-shrink: 0; padding: 4px 9px; border-radius: 8px; white-space: nowrap;
+      font-size: 13px; font-weight: 900; letter-spacing: 0.02em; line-height: 1.25;
+      background: rgba(255, 255, 255, 0.24); color: inherit;
+    }
+    .deadline-banner.urgent .dl-badge { background: #FFFFFF; color: #B91C1C; }
+    .deadline-banner.warn .dl-badge { background: #FBBF24; color: #111214; }
+    .deadline-banner.calm .dl-badge { background: var(--key); color: var(--on-key); }
+    .dl-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+    .dl-title { font-size: 15.5px; font-weight: 900; line-height: 1.28; letter-spacing: -0.01em; }
+    .dl-detail { font-size: 12.5px; font-weight: 700; line-height: 1.38; opacity: 0.94; }
+    .deadline-banner.calm .dl-detail { color: var(--quiet); opacity: 1; }
+    .dl-toggle {
+      flex-shrink: 0; min-height: 34px; padding: 0 11px; border: none; border-radius: 999px;
+      background: rgba(255, 255, 255, 0.24); color: inherit; cursor: pointer;
+      font-family: inherit; font-size: 12.5px; font-weight: 800; white-space: nowrap;
+    }
+    .deadline-banner.calm .dl-toggle { background: var(--fill); color: var(--text); }
+    .dl-toggle:active { transform: scale(0.97); }
+    .dl-list {
+      margin-top: 10px; padding-top: 8px; display: flex; flex-direction: column; gap: 6px;
+      border-top: 1px solid rgba(127, 127, 127, 0.25);
+    }
+    .deadline-banner.urgent .dl-list, .deadline-banner.warn .dl-list { border-top-color: rgba(255, 255, 255, 0.30); }
+    .dl-row { display: flex; align-items: flex-start; gap: 8px; padding: 7px 9px; border-radius: 10px; background: var(--fill); }
+    .deadline-banner.urgent .dl-row, .deadline-banner.warn .dl-row { background: rgba(0, 0, 0, 0.18); }
+    .dl-row-badge {
+      flex-shrink: 0; padding: 3px 7px; border-radius: 6px; white-space: nowrap;
+      font-size: 11.5px; font-weight: 900; line-height: 1.3;
+    }
+    .dl-row-badge.urgent { background: #FFFFFF; color: #B91C1C; }
+    .dl-row-badge.warn { background: #FBBF24; color: #111214; }
+    .dl-row-badge.calm { background: #CBD5E1; color: #111214; }
+    .dl-row-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+    .dl-row-title { font-size: 13px; font-weight: 800; line-height: 1.32; }
+    .dl-row-detail { font-size: 12px; font-weight: 600; line-height: 1.4; opacity: 0.92; }
+    .deadline-banner.calm .dl-row-detail { color: var(--quiet); opacity: 1; }
+    .dl-safe { font-size: 12.5px; font-weight: 800; color: var(--quiet); line-height: 1.3; }
   </style>
 </head>
 <body>
@@ -201,6 +273,8 @@
         <button class="btn primary" onclick="fetchDashboard()">🔄 새로고침</button>
       </div>
     </div>
+
+    <div id="deadlineBanner" class="deadline-banner" aria-live="polite"></div>
 
     <div class="search-bar">
       <div class="search-row">
@@ -252,6 +326,207 @@
       if (m) return Number(m[2]) + "월";
       const kst = new Date(Date.now() + 9 * 3600 * 1000);
       return (kst.getUTCMonth() + 1) + "월";
+    }
+
+    // ── 📢 상단 마감·수동납부 전광판 (KST 날짜 자동 계산 · 0토큰 · 평생 자동) ──
+    let DEADLINE_OPEN = false;
+    let DEADLINE_KEY = "";
+
+    function kstToday() {
+      const d = new Date(Date.now() + 9 * 3600 * 1000);
+      return { y: d.getUTCFullYear(), m: d.getUTCMonth() + 1, d: d.getUTCDate() };
+    }
+    function dlDow(y, m, d) { return new Date(Date.UTC(y, m - 1, d)).getUTCDay(); }
+    function dlLastDay(y, m) { return new Date(Date.UTC(y, m, 0)).getUTCDate(); }
+    function dlAddDays(y, m, d, n) {
+      const t = new Date(Date.UTC(y, m - 1, d + n));
+      return { y: t.getUTCFullYear(), m: t.getUTCMonth() + 1, d: t.getUTCDate() };
+    }
+    function dlDiff(a, b) {
+      return Math.round((Date.UTC(b.y, b.m - 1, b.d) - Date.UTC(a.y, a.m - 1, a.d)) / 86400000);
+    }
+    function dlRollMonday(y, m, d) {
+      let t = { y, m, d };
+      while (dlDow(t.y, t.m, t.d) === 0 || dlDow(t.y, t.m, t.d) === 6) t = dlAddDays(t.y, t.m, t.d, 1);
+      return t;
+    }
+    function dlDueLabel(t) {
+      return t.m + "/" + t.d + "(" + "일월화수목금토".charAt(dlDow(t.y, t.m, t.d)) + ")";
+    }
+    function dlTone(dday) {
+      if (dday <= 3) return "urgent";
+      if (dday <= 8) return "warn";
+      return "calm";
+    }
+
+    // 오늘(KST) 기준 전광판 항목 계산 — (y, m, d)를 직접 받으므로 날짜 시뮬레이션 테스트 가능
+    function deadlineItemsFor(y, m, d) {
+      const today = { y, m, d };
+      const dow = dlDow(y, m, d);
+      const isWeekend = dow === 0 || dow === 6;
+      const last = dlLastDay(y, m);
+      const items = [];
+      const push = (it) => { it.dday = dlDiff(today, it.due); items.push(it); };
+
+      // ① 매월 1~10일: 원천세(국세) · 4대보험 (법정 마감 10일, 토·일이면 월요일로 이월)
+      const due10 = dlRollMonday(y, m, 10);
+      if (d >= 1 && d <= due10.d) {
+        push({
+          id: "withholding", order: 1,
+          title: "원천세 (국세) 납부",
+          detail: isWeekend
+            ? "오늘이 주말! KB ALL point 1.2% 납부 찬스! 국세는 일시불만!"
+            : "이번 주말(토·일) KB ALL point 1.2% 일시불!",
+          due: due10, deadline: dlDueLabel(due10),
+          tone: isWeekend ? "urgent" : dlTone(dlDiff(today, due10))
+        });
+        push({
+          id: "insurance-early", order: 2,
+          title: "4대보험 카드 납부 확인",
+          detail: "이미 냈는지 확인! 안 냈으면 카드로 쪼개기",
+          due: due10, deadline: dlDueLabel(due10),
+          tone: dlTone(dlDiff(today, due10))
+        });
+      }
+
+      // ② 매월 1일·5일 (및 D-1인 말일·4일): 지방세 이벤트 체크
+      if (d === 1 || d === 5) {
+        push({
+          id: "local-tax", order: 0,
+          title: "지방세 이벤트 체크",
+          detail: "오늘! 위택스·서울이택스 지방세 이벤트 확인해라! (KB ALL point 지방세 제외)",
+          due: today, deadline: dlDueLabel(today), tone: "urgent"
+        });
+      } else if (d === 4) {
+        const due5 = { y, m, d: 5 };
+        push({
+          id: "local-tax", order: 0,
+          title: "지방세 이벤트 체크",
+          detail: "내일 5일! 위택스·서울이택스 지방세 이벤트 확인해라! (KB ALL point 지방세 제외)",
+          due: due5, deadline: dlDueLabel(due5), tone: "urgent"
+        });
+      } else if (d === last) {
+        const nm1 = dlAddDays(y, m, d, 1);
+        push({
+          id: "local-tax", order: 0,
+          title: "지방세 이벤트 체크",
+          detail: "내일 1일! 위택스·서울이택스 지방세 이벤트 확인해라! (KB ALL point 지방세 제외)",
+          due: nm1, deadline: dlDueLabel(nm1), tone: "urgent"
+        });
+      }
+
+      // ③ 매월 11~14일 / 21~24일: G마켓 꼭 멤버십 자동 갱신
+      const gmktOnce = (y === 2026 && m === 12 && d >= 1 && d <= 24);
+      const addGmkt = (dueDay, winStart) => {
+        if (d < winStart || d > dueDay) return;
+        const due = { y, m, d: dueDay };
+        const merged = gmktOnce && dueDay === 24; // 12/24 단발 항목과 중복 방지
+        push({
+          id: "gmkt-" + dueDay, order: 3,
+          title: "G마켓 꼭 멤버십 2,900원 자동 갱신",
+          detail: merged
+            ? "해지·카드 변경 결정해라! (12/24 2,900원)"
+            : "해지·카드 변경(카정슈 2%·삼성 BIZ 3%) 결정해라! 2,900원 자동 갱신",
+          due, deadline: dlDueLabel(due),
+          tone: dlTone(dlDiff(today, due))
+        });
+      };
+      addGmkt(14, 11);
+      addGmkt(24, 21);
+
+      // ④ 매월 17~20일: 예스코 도시가스 확정 고지서 · 삼성 BIZ 5%
+      if (d >= 17 && d <= 20) {
+        const due = { y, m, d: 20 };
+        push({
+          id: "yesco", order: 4,
+          title: "예스코 도시가스 확정 고지서 · 삼성 BIZ 5% 확인",
+          detail: "확정 고지서 확인하고 삼성 BIZ iD SELECT(4769) 5%로 납부해라!",
+          due, deadline: dlDueLabel(due),
+          tone: dlTone(dlDiff(today, due))
+        });
+      }
+
+      // ⑤ 매월 23일~말일: 4대보험 고지 확인 · 삼성 BIZ (40만-가스비)÷1.008 + 잔액 주말 KB ALL point
+      if (d >= 23 && d <= last) {
+        const nm1 = dlAddDays(y, m, last, 1);
+        const due = dlRollMonday(nm1.y, nm1.m, 10);
+        push({
+          id: "insurance-notice", order: 5,
+          title: "4대보험 고지 확인 · 삼성 BIZ (40만-가스비)÷1.008 + 잔액 주말 KB ALL point",
+          detail: "고지서 확인하고 (40만-가스비)÷1.008 삼성 BIZ로 납부해라! 잔액은 주말 KB ALL point",
+          due, deadline: dlDueLabel(due),
+          tone: dlTone(dlDiff(today, due))
+        });
+      }
+
+      // ⑥ 단발 연말 마감 — 날짜가 지나면 자동으로 사라짐
+      const onceList = [
+        {
+          id: "once-gmkt-1224", order: 6, due: { y: 2026, m: 12, d: 24 },
+          title: "G마켓 꼭 멤버십(12/24 2,900원) 해지·카드 변경 결정",
+          detail: "해지 또는 카정슈(2%)·삼성 BIZ(3%)로 카드 변경 결정해라!"
+        },
+        {
+          id: "once-yearend", order: 7, due: { y: 2026, m: 12, d: 31 },
+          title: "연말 마감(12/31): 연금저축펀드 · 아버지 고향사랑기부 · 네이버 VIBE 백업",
+          detail: "12/31까지 연금저축펀드 · 아버지 고향사랑기부 · 네이버 VIBE 백업 해라!"
+        }
+      ];
+      onceList.forEach(it => {
+        const dd = dlDiff(today, it.due);
+        if (dd < 0 || dd > 31) return;                 // 지났거나 너무 먼 날은 자동 숨김
+        if (it.id === "once-gmkt-1224" && gmktOnce && d >= 21) return; // 월간 24일 항목에 병합(중복 방지)
+        push({ id: it.id, order: it.order, title: it.title, detail: it.detail, due: it.due, deadline: dlDueLabel(it.due), tone: dlTone(dd) });
+      });
+
+      items.sort((a, b) => (a.dday - b.dday) || (a.order - b.order));
+      return items;
+    }
+
+    function deadlineBadgeText(it) { return it.dday <= 0 ? "D-DAY" : "D-" + it.dday; }
+
+    function renderDeadlineBanner(force) {
+      const el = document.getElementById("deadlineBanner");
+      if (!el) return;
+      const t = kstToday();
+      const key = t.y + "-" + t.m + "-" + t.d;
+      if (!force && key === DEADLINE_KEY) return;
+      if (key !== DEADLINE_KEY) DEADLINE_OPEN = false;
+      DEADLINE_KEY = key;
+      const items = deadlineItemsFor(t.y, t.m, t.d);
+      if (!items.length) {
+        el.className = "deadline-banner safe";
+        el.innerHTML = '<div class="dl-safe">✅ 당장 급한 수동납부 없음</div>';
+        return;
+      }
+      const top = items[0];
+      el.className = "deadline-banner " + (top.tone || "calm");
+      const more = items.length - 1;
+      const rowsHtml = items.map(it => `
+        <div class="dl-row">
+          <span class="dl-row-badge ${esc(it.tone || "calm")}">${esc(deadlineBadgeText(it))}</span>
+          <div class="dl-row-body">
+            <div class="dl-row-title">${esc(it.title)}</div>
+            <div class="dl-row-detail">${esc(it.detail)}${it.deadline ? " · 마감 " + esc(it.deadline) : ""}</div>
+          </div>
+        </div>`).join("");
+      const open = DEADLINE_OPEN && more > 0;
+      el.innerHTML = `
+        <div class="dl-main">
+          <span class="dl-dot" aria-hidden="true"></span>
+          <span class="dl-badge">${esc(deadlineBadgeText(top))}</span>
+          <div class="dl-body">
+            <div class="dl-title">${esc(top.title)}</div>
+            <div class="dl-detail">${esc(top.detail)}${top.deadline ? " · 마감 " + esc(top.deadline) : ""}</div>
+          </div>
+          ${more > 0 ? `<button class="dl-toggle" id="deadlineToggle" onclick="toggleDeadline()" aria-expanded="${open}">${open ? "접기 ▴" : "외 " + more + "건 ▾"}</button>` : ""}
+        </div>
+        ${open ? `<div class="dl-list" id="deadlineList">${rowsHtml}</div>` : ""}
+      `;
+    }
+    function toggleDeadline() {
+      DEADLINE_OPEN = !DEADLINE_OPEN;
+      renderDeadlineBanner(true);
     }
 
     let SEARCH_Q = "";
@@ -739,12 +1014,13 @@
       navigator.clipboard.writeText(txt).then(() => alert("복사 완료! MacroDroid HTTP Request 본문에 붙여넣으면 돼요."));
     }
 
+    renderDeadlineBanner(false);
     fetchDashboard();
     document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState === "visible") fetchDashboard();
+      if (document.visibilityState === "visible") { renderDeadlineBanner(false); fetchDashboard(); }
     });
     setInterval(() => {
-      if (document.visibilityState === "visible") fetchDashboard();
+      if (document.visibilityState === "visible") { renderDeadlineBanner(false); fetchDashboard(); }
     }, 60000);
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).catch(() => {});
