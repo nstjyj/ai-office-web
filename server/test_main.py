@@ -1528,6 +1528,7 @@ def test_card_alert_toss_offline_area_month_cap():
 
 def test_load_card_dashboard_merges_toss_check_without_touching_existing():
     existing = main._default_card_dashboard()
+    existing["month"] = main._kst_month_key()
     existing["cards"] = [c for c in existing["cards"] if c["id"] != "toss-check"]
     existing["cards"][0]["spend_num"] = 123456
     store = {"card_dashboard": existing}
@@ -1766,3 +1767,192 @@ def test_kb_biz_ktx_is_not_misread_as_telecom():
     assert r["matched"]
     assert perf["used_num"] == perf_before + 50000
     assert tel["used_num"] == tel_before
+
+
+# ---------------------------------------------------------------------------
+# 카드판: 서버 월 자동 롤오버 · 지난달 아카이브 · 월 제목 동적화
+# ---------------------------------------------------------------------------
+
+def _mem_card_store(monkeypatch):
+    store = {}
+    monkeypatch.setattr(main, "_db_enabled", lambda: True)
+    monkeypatch.setattr(main, "_kv_get", lambda key: store.get(key))
+    monkeypatch.setattr(main, "_kv_set", lambda key, value: store.__setitem__(key, value))
+    return store
+
+
+def _kst_dt(year, month, day, hour=0, minute=5):
+    from datetime import datetime, timedelta, timezone
+    return datetime(year, month, day, hour, minute, tzinfo=timezone(timedelta(hours=9)))
+
+
+def test_card_dashboard_month_rollover_archives_december_and_resets_counters():
+    dash = main._default_card_dashboard()
+    dash["month"] = "2026-12"
+    kb = _card(dash, "kb-biz")
+    _kb_metric(dash, "kb-perf")["used_num"] = 713622
+    assert _kb_metric(dash, "kb-online")["used_num"] == 242263
+    kb_spend, kb_benefit = kb["spend_num"], kb["benefit_num"]
+    # 실제 라이브처럼 '고정 안내 | 월 내역'이 섞인 sub
+    ss_ops_before = next(m for m in _card(dash, "samsung-biz")["metrics"] if m["id"] == "ss-ops")
+    ss_ops_before["sub"] = (
+        "지원: 네이버·쿠팡·G마켓·옥션·11번가·SSG·컬리·삼성쇼핑 / 음식점·편의점·주유·다이소"
+        " | 12/15 네이버 91,740 + 12/19 탄산수 17,100 (5,753원 할인)"
+    )
+
+    changed = main._ensure_current_month(dash, _kst_dt(2027, 1, 1))
+    assert changed is True
+    assert dash["month"] == "2027-01"
+
+    hist = dash["history"]["2026-12"]
+    assert hist["archived_at"].startswith("2027년 01월 01일")
+    hkb = next(c for c in hist["cards_summary"] if c["id"] == "kb-biz")
+    assert hkb["spend_num"] == kb_spend and hkb["benefit_num"] == kb_benefit
+    hmetrics = {m["id"]: m for m in hkb["metrics"]}
+    assert hmetrics["kb-perf"]["used_num"] == 713622
+    assert hmetrics["kb-online"]["used_num"] == 242263 and hmetrics["kb-online"]["full"] is True
+    assert hmetrics["kb-perf"]["label"].startswith("12월 실적 인정")
+    # 다른 카드도 요약에 들어간다
+    assert {c["id"] for c in hist["cards_summary"]} == {
+        "kb-biz", "samsung-biz", "woori-super", "kb-all", "toss-check"
+    }
+
+    for c in dash["cards"]:
+        assert c["spend_num"] == 0
+        assert c["benefit_num"] == 0
+        for m in c["metrics"]:
+            assert m["used_num"] == 0
+            assert m.get("full") is False
+
+    # 맨 앞 '12월 '만 '1월 '로 바뀐다. '별도 월 2만P'·'별도 월 30만' 같은 문구는 그대로.
+    assert _kb_metric(dash, "kb-perf")["label"] == "1월 실적 인정 (목표 80만 · 1구간 40만)"
+    online_label = _kb_metric(dash, "kb-online")["label"]
+    assert online_label == "온라인 6대몰 15% (별도 월 2만P 한도)"
+    assert "(별도 월 30만 원 한도)" in _kb_metric(dash, "kb-oil")["label"]
+    assert "월 1만P" in _kb_metric(dash, "kb-tel")["label"]
+
+    # 고정 설정은 유지
+    assert kb["name"] == "KB 비즈 티타늄 (7056)"
+    assert kb["badge"] == "전월 80만 구간"
+    assert kb["theme"] == "theme-kb-biz"
+    assert len(kb["autopay"]) == 2
+    assert _kb_metric(dash, "kb-perf")["limit_num"] == 800000
+    assert _kb_metric(dash, "kb-online")["unit"] == "원"
+    # 유예기간 배지·고정 안내는 건드리지 않는다
+    ss = _card(dash, "samsung-biz")
+    assert ss["badge"] == "12~1월 유예 · 100만 구간"
+    ss_perf = next(m for m in ss["metrics"] if m["id"] == "ss-perf")
+    assert ss_perf["sub"] == "2월 혜택 받으려면 1월 100만 원 필요"
+    ss_ops = next(m for m in ss["metrics"] if m["id"] == "ss-ops")
+    assert ss_ops["sub"].startswith("지원:") and "12/15" not in ss_ops["sub"]
+    assert _kb_metric(dash, "kb-mart")["sub"].startswith("온라인과 별도 한도")
+    # 월 내역(금액) 요약은 비운다
+    assert _kb_metric(dash, "kb-perf")["sub"] == ""
+    assert kb["benefit_sub"] == ""
+    # 고정 설명뿐인 benefit_sub(토스)는 유지
+    toss = _card(dash, "toss-check")
+    assert toss["benefit_sub"].startswith("대중교통 10회")
+    assert toss["public_note"].startswith("무실적 오프라인")
+    assert "1월 자동 초기화" in dash["note"] and "직전 12월" in dash["note"]
+    assert dash["updated_at"].startswith("2027년 01월 01일")
+
+
+def test_card_dashboard_same_month_does_not_reset():
+    dash = main._default_card_dashboard()
+    dash["month"] = "2026-12"
+    before = {
+        c["id"]: (c["spend_num"], c["benefit_num"], [m["used_num"] for m in c["metrics"]])
+        for c in dash["cards"]
+    }
+    changed = main._ensure_current_month(dash, _kst_dt(2026, 12, 23, 12, 0))
+    assert changed is False
+    after = {
+        c["id"]: (c["spend_num"], c["benefit_num"], [m["used_num"] for m in c["metrics"]])
+        for c in dash["cards"]
+    }
+    assert after == before
+    assert dash["month"] == "2026-12"
+    assert dash["history"] == {}
+    assert _kb_metric(dash, "kb-perf")["label"].startswith("12월 실적 인정")
+
+
+def test_card_dashboard_missing_month_defaults_to_december_without_reset():
+    dash = main._default_card_dashboard()
+    dash.pop("month")
+    dash.pop("history", None)
+    before = _card(dash, "kb-biz")["spend_num"]
+    changed = main._ensure_current_month(dash, _kst_dt(2026, 12, 23, 12, 0))
+    assert changed is True
+    assert dash["month"] == "2026-12"
+    assert _card(dash, "kb-biz")["spend_num"] == before
+    assert dash["history"] == {}
+
+
+def test_card_dashboard_history_keeps_only_recent_12_months():
+    dash = main._default_card_dashboard()
+    dash["month"] = "2026-12"
+    dash["history"] = {f"2025-{m:02d}": {"archived_at": "x", "note": "", "cards_summary": []} for m in range(1, 13)}
+    dash["history"]["2025-01"]["note"] = "가장 오래된 달"
+    main._ensure_current_month(dash, _kst_dt(2027, 1, 1))
+    keys = sorted(dash["history"].keys())
+    assert len(keys) == 12
+    assert "2025-01" not in keys
+    assert keys[0] == "2025-02" and keys[-1] == "2026-12"
+
+
+def test_card_alert_rolls_over_and_counts_new_year_first_alert(monkeypatch):
+    monkeypatch.setattr(main, "_kst_now_dt", lambda: _kst_dt(2027, 1, 1))
+    dash = main._default_card_dashboard()
+    dash["month"] = "2026-12"
+    online = _kb_metric(dash, "kb-online")
+    assert online["used_num"] == 242263 and online.get("full") is True
+
+    r = main._apply_card_alert(dash, "KB Pay", "KB국민카드(7056) 1/1 00:01 G마켓 30,000원 일시불 승인")
+    assert r["matched"] is True and r["card_id"] == "kb-biz"
+    assert dash["month"] == "2027-01"
+    assert dash["history"]["2026-12"]["cards_summary"][0]["metrics"][1]["used_num"] == 242263
+    assert online["used_num"] == 30000 and not online.get("full")
+    kb = _card(dash, "kb-biz")
+    assert kb["spend_num"] == 30000
+    assert kb["benefit_num"] == int(30000 * 0.15)
+    assert _kb_metric(dash, "kb-perf")["used_num"] == 0
+    assert dash["recent_alerts"][0]["amount"] == 30000
+    assert dash["recent_alerts"][0]["time"].startswith("2027년 01월 01일")
+
+
+def test_card_dashboard_endpoint_rolls_over_on_new_year_alert(client, monkeypatch):
+    _mem_card_store(monkeypatch)
+    dec = main._default_card_dashboard()
+    dec["month"] = "2026-12"
+    _kb_metric(dec, "kb-perf")["used_num"] = 713622
+    main._save_card_dashboard(dec)
+    monkeypatch.setattr(main, "_kst_now_dt", lambda: _kst_dt(2027, 1, 1))
+    token = main._card_webhook_token()
+    res = client.post(
+        "/api/cards/alert",
+        headers={"X-Card-Token": token},
+        json={"app": "KB Pay", "text": "KB국민카드(7056) 1/1 00:01 G마켓 30,000원 일시불 승인", "token": token},
+    )
+    assert res.status_code == 200 and res.json()["matched"] is True
+    dash = client.get("/api/cards/dashboard", headers=API_HEADERS).json()["dashboard"]
+    assert dash["month"] == "2027-01"
+    assert dash["history"]["2026-12"]["cards_summary"][0]["metrics"][0]["used_num"] == 713622
+    online = _kb_metric(dash, "kb-online")
+    assert online["used_num"] == 30000
+    assert dash["history"]["2026-12"]["cards_summary"][0]["spend_num"] == 673833
+
+
+def test_post_card_dashboard_preserves_existing_history_and_sets_month(client, monkeypatch):
+    _mem_card_store(monkeypatch)
+    stored = main._default_card_dashboard()
+    stored["month"] = main._kst_month_key()
+    stored["history"] = {"2026-11": {"archived_at": "x", "note": "11월", "cards_summary": []}}
+    main._save_card_dashboard(stored)
+    payload = {"cards": stored["cards"], "note": "덮어쓰기"}
+    res = client.post("/api/cards/dashboard", headers=session_headers(), json=payload)
+    assert res.status_code == 200
+    saved = client.get("/api/cards/dashboard", headers=API_HEADERS).json()["dashboard"]
+    assert saved["history"] == stored["history"]
+    assert saved["month"] == main._kst_month_key()
+    assert saved["note"] == "덮어쓰기"
+

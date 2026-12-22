@@ -247,6 +247,12 @@
       return String(s || "").replace(/[&<>"]/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" }[c]));
     }
     function fmt(n) { return Number(n || 0).toLocaleString("ko-KR"); }
+    function dashMonthLabel() {
+      const m = /^(\d{4})-(\d{2})$/.exec(String((DASH && DASH.month) || ""));
+      if (m) return Number(m[2]) + "월";
+      const kst = new Date(Date.now() + 9 * 3600 * 1000);
+      return (kst.getUTCMonth() + 1) + "월";
+    }
 
     let SEARCH_Q = "";
     const SEARCH_SYNONYMS = [
@@ -361,6 +367,51 @@
     function toggleAlerts() {
       ALERTS_OPEN = !ALERTS_OPEN;
       renderDashboard();
+    }
+
+    let HISTORY_OPEN = false;
+    function toggleHistory() {
+      HISTORY_OPEN = !HISTORY_OPEN;
+      renderDashboard();
+    }
+    function historySectionHtml() {
+      const history = (DASH && DASH.history && typeof DASH.history === "object") ? DASH.history : {};
+      const keys = Object.keys(history)
+        .filter(k => /^\d{4}-\d{2}$/.test(k) && history[k] && Array.isArray(history[k].cards_summary))
+        .sort().reverse();
+      if (!keys.length) return "";
+      const latestCards = history[keys[0]].cards_summary || [];
+      const latestSpend = latestCards.reduce((a, c) => a + (Number(c.spend_num) || 0), 0);
+      const latestBenefit = latestCards.reduce((a, c) => a + (Number(c.benefit_num) || 0), 0);
+      const latestMonth = Number(keys[0].slice(5, 7));
+      const body = keys.map(k => {
+        const h = history[k] || {};
+        const hm = Number(k.slice(5, 7));
+        const rows = (h.cards_summary || []).map(c => `
+          <div class="auto-row">
+            <span class="auto-name">${esc(c.name || c.id)}</span>
+            <span class="auto-meta">사용 ${fmt(c.spend_num)}원 · 혜택 ${fmt(c.benefit_num)}${esc(c.benefit_unit || "원")}</span>
+          </div>
+        `).join("");
+        return `
+          ${keys.length > 1 ? `<div class="sub-head">${k.slice(0, 4)}년 ${hm}월</div>` : ""}
+          ${rows}
+          <div class="sub" style="margin-bottom:6px">${esc(h.archived_at || "")}${h.note ? " · " + esc(h.note) : ""}</div>
+        `;
+      }).join("");
+      return `
+        <div class="card" id="historyCard">
+          <div class="card-body">
+            <div class="sub-head alerts-head" id="historyToggle" role="button" tabindex="0" aria-expanded="${HISTORY_OPEN}" onclick="toggleHistory()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleHistory();}">
+              <span>🗂️ 지난달(${latestMonth}월) 요약 · 사용 ${fmt(latestSpend)}원 · 혜택 ${fmt(latestBenefit)}원</span>
+              <span class="alerts-toggle">${HISTORY_OPEN ? "접기 ▲" : "펼치기 ▼"}</span>
+            </div>
+            <div class="auto-list" id="historyList"${HISTORY_OPEN ? "" : ' style="display:none"'}>
+              ${body}
+            </div>
+          </div>
+        </div>
+      `;
     }
 
     function scrollToEl(el) {
@@ -529,7 +580,7 @@
 
       const heroHtml = `
         <div class="hero-card">
-          <div class="hero-label">12월 총 사용금액 · ${esc(DASH.note || "")}</div>
+          <div class="hero-label">${dashMonthLabel()} 총 사용금액 · ${esc(DASH.note || "")}</div>
           <div style="display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap">
             <div class="hero-num">${fmt(totalSpend)}원+</div>
             <div style="font-size:15px;font-weight:800;opacity:0.9">총 혜택 ${fmt(totalBenefit)}원+</div>
@@ -653,7 +704,7 @@
         </div>
       ` : "";
 
-      document.getElementById("contentBox").innerHTML = heroHtml + cardsHtml + alertsHtml;
+      document.getElementById("contentBox").innerHTML = heroHtml + cardsHtml + alertsHtml + historySectionHtml();
       if (prevGas !== null) {
         const gi = document.getElementById("gasInput");
         if (gi) gi.value = prevGas;

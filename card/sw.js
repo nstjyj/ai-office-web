@@ -1,4 +1,4 @@
-const CACHE_NAME = "card-dashboard-v6";
+const CACHE_NAME = "card-dashboard-v7";
 self.addEventListener("install", (e) => {
   self.skipWaiting();
 });

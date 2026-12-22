@@ -1439,10 +1439,22 @@ def _detect_mode(prompt: str, mode: Optional[str] = None) -> Optional[str]:
     return None
 
 
-def _kst_now_text() -> str:
-    now = datetime.now(timezone.utc) + timedelta(hours=9)
-    weekday = "월화수목금토일"[now.weekday()]
-    return now.strftime(f"%Y년 %m월 %d일 {weekday}요일 %H:%M KST")
+def _kst_now_dt() -> datetime:
+    """KST(UTC+9) 현재 시각. 테스트에서는 이 함수를 고정 시각으로 바꿔 끼운다."""
+    return datetime.now(timezone.utc) + timedelta(hours=9)
+
+
+def _kst_text(dt: datetime) -> str:
+    weekday = "월화수목금토일"[dt.weekday()]
+    return dt.strftime(f"%Y년 %m월 %d일 {weekday}요일 %H:%M KST")
+
+
+def _kst_now_text(dt: Optional[datetime] = None) -> str:
+    return _kst_text(dt or _kst_now_dt())
+
+
+def _kst_month_key(dt: Optional[datetime] = None) -> str:
+    return (dt or _kst_now_dt()).strftime("%Y-%m")
 
 
 # 채팅방 맥락 공유 (윤제형 지시 2026-12-17): 모든 비서가 자기 질문을 받을 때
@@ -3492,9 +3504,14 @@ def _card_webhook_token(room: str = MAIN_ROOM) -> str:
     return hashlib.sha256(f"card-webhook:{room}:{base}".encode("utf-8")).hexdigest()[:24]
 
 
+CARD_DASHBOARD_DEFAULT_MONTH = "2026-12"
+
+
 def _default_card_dashboard() -> Dict[str, Any]:
     return {
         "updated_at": "2026-12-19 23:20",
+        "month": CARD_DASHBOARD_DEFAULT_MONTH,
+        "history": {},
         "note": "KB 12/1~19 내역서 반영 · 삼성/우리/ALL point 확인분",
         "gas_calc_default": 279290,
         "recent_alerts": [],
@@ -3736,6 +3753,127 @@ def _default_card_dashboard() -> Dict[str, Any]:
     }
 
 
+# 월 누적 내역이 아니라 고정 안내 문구를 담고 있는 metric sub (달이 바뀌어도 지우지 않는다)
+_CARD_STATIC_SUB_METRICS = {
+    "kb-mart", "kb-biz-sup", "ss-perf", "ss-elec", "wr-tr", "wr-won", "ka-tax",
+    "toss-transit", "toss-offline",
+}
+
+
+# 금액·날짜처럼 월 누적 내역임을 드러내는 표시 (고정 안내 문구 판별용)
+_CARD_SUB_TRACE_RE = re.compile(r"\d{1,2}/\d{1,2}|\d[\d,]*\s*(?:원|P)")
+
+
+def _reset_card_metric_sub(metric: Dict[str, Any]) -> None:
+    """월 누적 내역이 쌓인 metric의 sub만 비운다. 활동이 없던 metric의 안내 문구는 그대로 둔다."""
+    used = int(metric.get("used_num") or 0)
+    if used == 0 and not metric.get("full"):
+        return
+    if metric.get("id") in _CARD_STATIC_SUB_METRICS:
+        return
+    sub = str(metric.get("sub") or "")
+    # '지원: ... | 12/15 ...'처럼 고정 안내 + 월 내역이 섞인 경우 앞의 고정 안내는 남긴다.
+    if " | " in sub:
+        prefix = sub.split(" | ", 1)[0].strip()
+        if prefix and not _CARD_SUB_TRACE_RE.search(prefix):
+            metric["sub"] = prefix
+            return
+    metric["sub"] = ""
+
+
+def _ensure_current_month(dashboard: Dict[str, Any], now_kst: Optional[datetime] = None) -> bool:
+    """대시보드 month를 KST 현재 월로 맞춘다.
+
+    달이 바뀌었으면 지난달 요약을 history에 아카이브하고 월 누적값만 초기화한다.
+    카드명·배지·테마·자동납부·공개 안내·metric 한도 같은 고정 설정은 유지한다.
+    반환값은 실제로 무언가 바뀌었는지 여부(호출부에서 저장 판단에 사용).
+    """
+    now_dt = now_kst or _kst_now_dt()
+    current_month = _kst_month_key(now_dt)
+    changed = False
+    if not isinstance(dashboard.get("history"), dict):
+        dashboard["history"] = {}
+        changed = True
+    raw_month = dashboard.get("month")
+    # month가 없는 기존 데이터는 마지막 데이터 기준 월(2026-12)로 간주한다.
+    stored_month = str(raw_month) if raw_month else CARD_DASHBOARD_DEFAULT_MONTH
+    if stored_month == current_month:
+        if raw_month != current_month:
+            dashboard["month"] = current_month
+            changed = True
+        return changed
+    if stored_month > current_month:
+        # 시계가 거꾸로 가도 데이터를 되돌리지 않는다.
+        if raw_month != stored_month:
+            dashboard["month"] = stored_month
+            changed = True
+        return changed
+
+    old_m = int(stored_month.split("-")[1])
+    new_m = int(current_month.split("-")[1])
+    cards = dashboard.get("cards") if isinstance(dashboard.get("cards"), list) else []
+
+    cards_summary = []
+    for card in cards:
+        if not isinstance(card, dict):
+            continue
+        metrics = card.get("metrics") if isinstance(card.get("metrics"), list) else []
+        cards_summary.append({
+            "id": card.get("id"),
+            "name": card.get("name"),
+            "spend_num": int(card.get("spend_num") or 0),
+            "benefit_num": int(card.get("benefit_num") or 0),
+            "benefit_unit": card.get("benefit_unit") or "원",
+            "metrics": [
+                {
+                    "id": m.get("id"),
+                    "label": m.get("label"),
+                    "used_num": int(m.get("used_num") or 0),
+                    "limit_num": int(m.get("limit_num") or 0),
+                    "unit": m.get("unit") or "원",
+                    "full": bool(m.get("full")),
+                }
+                for m in metrics
+                if isinstance(m, dict)
+            ],
+        })
+    history = dashboard["history"]
+    history[stored_month] = {
+        "archived_at": _kst_text(now_dt),
+        "note": dashboard.get("note") or "",
+        "cards_summary": cards_summary,
+    }
+    # 최근 12개월만 보관
+    for old_key in sorted(history.keys())[:-12]:
+        history.pop(old_key, None)
+
+    for card in cards:
+        if not isinstance(card, dict):
+            continue
+        had_benefit = int(card.get("benefit_num") or 0) > 0
+        card["spend_num"] = 0
+        card["benefit_num"] = 0
+        if had_benefit:
+            # 혜택 내역 요약은 지난달 기록이라 비운다 (혜택 0인 토스의 고정 설명 등은 유지).
+            card["benefit_sub"] = ""
+        metrics = card.get("metrics") if isinstance(card.get("metrics"), list) else []
+        for m in metrics:
+            if not isinstance(m, dict):
+                continue
+            _reset_card_metric_sub(m)
+            m["used_num"] = 0
+            m["full"] = False
+            label = m.get("label")
+            if isinstance(label, str):
+                # 맨 앞의 '{지난달 숫자}월 '만 새 달로 바꾼다 ('별도 월 2만P'·'월 30만' 등은 건드리지 않음)
+                m["label"] = re.sub(rf"^{old_m}월\s", f"{new_m}월 ", label)
+
+    dashboard["month"] = current_month
+    dashboard["note"] = f"{new_m}월 자동 초기화 완료 (직전 {old_m}월 내역 아카이브됨)"
+    dashboard["updated_at"] = _kst_text(now_dt)
+    return True
+
+
 def _load_card_dashboard(room: str = MAIN_ROOM) -> Dict[str, Any]:
     key = "card_dashboard" if room == MAIN_ROOM else f"card_dashboard:{room}"
     val = _kv_get(key) if _db_enabled() else None
@@ -3748,9 +3886,14 @@ def _load_card_dashboard(room: str = MAIN_ROOM) -> Dict[str, Any]:
             )
             if default_toss is not None:
                 val["cards"].append(default_toss)
+        month_changed = _ensure_current_month(val)
         _refresh_toss_subs(val)
+        if month_changed:
+            with _storage_lock:
+                _save_card_dashboard(val, room)
         return val
     dash = _default_card_dashboard()
+    _ensure_current_month(dash)
     _refresh_toss_subs(dash)
     return dash
 
@@ -4001,6 +4144,8 @@ def _apply_kb_tel(card: Dict[str, Any], amt: int) -> None:
 
 
 def _apply_card_alert(dash: Dict[str, Any], app: str, text: str) -> Dict[str, Any]:
+    # 달이 바뀐 뒤 첫 알림이면 지난달을 아카이브하고 월 누적값을 초기화한 다음 반영한다.
+    _ensure_current_month(dash)
     raw = (text or "").strip()
     app_l = (app or "").lower()
     amt = _parse_amount(raw)
@@ -4216,6 +4361,12 @@ def set_card_dashboard(
     if not isinstance(body.get("cards"), list):
         raise HTTPException(status_code=400, detail="cards 배열이 필요합니다.")
     with _storage_lock:
+        # 기존 history는 새 payload에 없으면 보존하고, month가 없으면 KST 현재 월을 부여한다.
+        existing = _load_card_dashboard(room)
+        if not isinstance(body.get("history"), dict):
+            body["history"] = dict(existing.get("history") or {})
+        if not body.get("month"):
+            body["month"] = _kst_month_key()
         _save_card_dashboard(body, room)
     return {"ok": True, "dashboard": body}
 
