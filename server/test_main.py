@@ -85,7 +85,7 @@ def test_google_login_with_mock(client, monkeypatch):
     data = response.json()
     assert data["email"] == "owner@example.com"
     assert data["name"] == "소유자"
-    assert data["expires_in"] == 86400
+    assert data["expires_in"] == 10 * 365 * 24 * 60 * 60
     assert main.verify_session_token(data["session_token"])["email"] == "owner@example.com"
 
 

@@ -75,7 +75,7 @@ except Exception:  # pragma: no cover
     psycopg = None  # type: ignore[assignment]
 
 
-SESSION_TTL_SECONDS = 86400
+SESSION_TTL_SECONDS = 10 * 365 * 24 * 60 * 60  # 구글 로그인 세션 유효시간 (10년)
 MAX_FILE_SIZE = 10 * 1024 * 1024
 MAX_IMAGE_SIZE = 5 * 1024 * 1024
 ALLOWED_IMAGE_TYPES = {
