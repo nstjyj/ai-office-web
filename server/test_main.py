@@ -1008,7 +1008,7 @@ def test_agent3_form_cookie_only_and_isolation(client, monkeypatch):
 
 INBOX_AGENTS = [
     ("agent4", "퍼플렉시티", "🔎", "실시간 웹 검색"),
-    ("agent5", "클로드", "🧠", "별도 웹 검색"),
+    ("agent5", "클로드", "✍️", "별도 웹 검색"),
 ]
 
 

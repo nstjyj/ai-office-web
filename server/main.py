@@ -2748,7 +2748,7 @@ AGENT_INBOX_ROLES: Dict[str, Dict[str, str]] = {
     },
     "agent5": {
         "name": AGENT5_NAME,
-        "emoji": "🧠",
+        "emoji": "✍️",
         "accent": "#E0533D",
         "border": "#FFB4A2",
         "bg": "#FFF5F0",

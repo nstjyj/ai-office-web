@@ -1190,7 +1190,7 @@
           <button class="target-pill" id="targetGeminiBtn" onclick="setTarget('gemini')">✨ 미나</button>
           <button class="target-pill" id="targetOpenrouterBtn" onclick="setTarget('openrouter')">🤖 라우터</button>
           <button class="target-pill" id="targetGroqBtn" onclick="setTarget('groq')">⚡ 그록</button>
-          <button class="target-pill" id="targetAgent5Btn" onclick="setTarget('agent5')">🧠 클로드</button>
+          <button class="target-pill" id="targetAgent5Btn" onclick="setTarget('agent5')">✍️ 클로드</button>
           <button class="target-pill" id="targetAllBtn" onclick="setAllTargets()">👥 모두</button>
         </div>
         <div style="font-size:12px;font-weight:800;color:var(--text-sub);margin:8px 0 6px">말머리 — 어떤 모드로 답할까?</div>
@@ -1222,7 +1222,7 @@
         <button class="filter-pill" data-filter="agent4" onclick="setFeedFilter('agent4')">🔎 퍼플렉시티</button>
         <button class="filter-pill" data-filter="gemini" onclick="setFeedFilter('gemini')">✨ 미나</button>
         <button class="filter-pill" data-filter="openrouter" onclick="setFeedFilter('openrouter')">🤖 라우터</button>
-        <button class="filter-pill" data-filter="agent5" onclick="setFeedFilter('agent5')">🧠 클로드</button>
+        <button class="filter-pill" data-filter="agent5" onclick="setFeedFilter('agent5')">✍️ 클로드</button>
         <button class="filter-pill" data-filter="groq" onclick="setFeedFilter('groq')">⚡ 그록</button>
       </div>
       <div class="room-toolbar">
@@ -1231,7 +1231,7 @@
           <button class="mini-btn" id="noticeBtn" onclick="openNoticeModal()">📌 공지 <span id="noticeCountBadge"></span></button>
           <button class="mini-btn" id="agent3InviteOpenBtn" onclick="openAgent3InviteModal()">🐦 버드 초대</button>
           <button class="mini-btn" id="agent4InviteOpenBtn" onclick="openAgent4InviteModal()">🔎 퍼플렉시티 초대</button>
-          <button class="mini-btn" id="agent5InviteOpenBtn" onclick="openAgent5InviteModal()">🧠 클로드 초대</button>
+          <button class="mini-btn" id="agent5InviteOpenBtn" onclick="openAgent5InviteModal()">✍️ 클로드 초대</button>
           <button class="mini-btn" id="shareSelectBtn" onclick="toggleShareSelect()">🔗 공유</button>
           <button class="mini-btn" onclick="clearRoomView()">정리</button>
           <button class="mini-btn" onclick="restoreRoomView()">되돌리기</button>
@@ -1281,7 +1281,7 @@
           <button class="target-pill" data-rtarget="agent4" onclick="setTarget('agent4')">🔎 퍼플렉시티</button>
           <button class="target-pill" data-rtarget="gemini" onclick="setTarget('gemini')">✨ 미나</button>
           <button class="target-pill" data-rtarget="openrouter" onclick="setTarget('openrouter')">🤖 라우터</button>
-          <button class="target-pill" data-rtarget="agent5" onclick="setTarget('agent5')">🧠 클로드</button>
+          <button class="target-pill" data-rtarget="agent5" onclick="setTarget('agent5')">✍️ 클로드</button>
           <button class="target-pill" data-rtarget="groq" onclick="setTarget('groq')">⚡ 그록</button>
           <button class="target-pill" data-rtarget="all" onclick="setAllTargets()">👥 모두</button>
         </div>
@@ -1371,7 +1371,7 @@
   <div class="share-modal-bg" id="agent5InviteModalBg" onclick="if(event.target===this) closeAgent5InviteModal()">
     <div class="share-modal" style="max-width:560px">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
-        <div style="font-size:16px;font-weight:900">🧠 클로드 전용 초대 링크</div>
+        <div style="font-size:16px;font-weight:900">✍️ 클로드 전용 초대 링크</div>
         <button class="mini-btn" onclick="closeAgent5InviteModal()">닫기</button>
       </div>
       <div class="invite-card">
@@ -1400,7 +1400,7 @@
       pickle: { name: "짠지형", cls: "pickle", avatar: "🥒" },
       agent3: { name: AGENT3_NAME, cls: "agent3", avatar: "🐦" },
       agent4: { name: AGENT4_NAME, cls: "agent4", avatar: "🔎" },
-      agent5: { name: AGENT5_NAME, cls: "agent5", avatar: "🧠" },
+      agent5: { name: AGENT5_NAME, cls: "agent5", avatar: "✍️" },
       gemini: { name: "미나", cls: "gemini", avatar: "✨" },
       openrouter: { name: "라우터", cls: "openrouter", avatar: "🤖" },
       groq: { name: "그록", cls: "groq", avatar: "⚡" },
@@ -1472,7 +1472,7 @@
         document.getElementById(`count${name}`).innerText = c;
         document.getElementById(`dash${name}`).classList.toggle("zero", c === 0);
       });
-      const labels = { muse: "🧠 장슈타인", pickle: "🥒 짠지", agent3: "🐦 버드", agent4: "🔎 퍼플렉시티", gemini: "✨ 미나", openrouter: "🤖 라우터", agent5: "🧠 클로드", groq: "⚡ 그록" };
+      const labels = { muse: "🧠 장슈타인", pickle: "🥒 짠지", agent3: "🐦 버드", agent4: "🔎 퍼플렉시티", gemini: "✨ 미나", openrouter: "🤖 라우터", agent5: "✍️ 클로드", groq: "⚡ 그록" };
       const flows = (items || []).filter(i => i.source !== "summary").slice(-3).map(i => {
         const from = (AGENT_META[i.author] || AGENT_META.user).name;
         const to = labels[agentKeyOfItem(i)].split(" ").pop();
@@ -1770,7 +1770,7 @@
       { key: "agent4", label: "🔎 퍼플렉시티" },
       { key: "gemini", label: "✨ 미나" },
       { key: "openrouter", label: "🤖 라우터" },
-      { key: "agent5", label: "🧠 클로드" },
+      { key: "agent5", label: "✍️ 클로드" },
       { key: "groq", label: "⚡ 그록" },
     ];
     let taskOwnerIdx = 0;
@@ -2079,7 +2079,7 @@
     /* 퍼플렉시티·클로드 초대: 버드와 같은 일회용 링크 발급 -> 안내문 복사 흐름 */
     const INBOX_INVITE_META = {
       agent4: { name: AGENT4_NAME, emoji: "🔎" },
-      agent5: { name: AGENT5_NAME, emoji: "🧠" },
+      agent5: { name: AGENT5_NAME, emoji: "✍️" },
     };
     const inboxInvited = { agent4: false, agent5: false };
 
@@ -2449,7 +2449,7 @@
         listEl.innerHTML = "";
         const toAck = [];
 
-        const whoOf = src => ({ pickle: "🥒 짠지", agent3: `🐦 ${AGENT3_NAME}`, agent4: `🔎 ${AGENT4_NAME}`, gemini: "✨ 미나", openrouter: "🤖 라우터", agent5: `🧠 ${AGENT5_NAME}`, groq: "⚡ 그록" }[src] || "🧠 장슈타인");
+        const whoOf = src => ({ pickle: "🥒 짠지", agent3: `🐦 ${AGENT3_NAME}`, agent4: `🔎 ${AGENT4_NAME}`, gemini: "✨ 미나", openrouter: "🤖 라우터", agent5: `✍️ ${AGENT5_NAME}`, groq: "⚡ 그록" }[src] || "🧠 장슈타인");
         const groups = [];
         const seen = new Map();
         items.forEach(item => {
