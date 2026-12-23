@@ -31,6 +31,10 @@
       --muse-accent: #2563EB;
       --agent3-bg: #FEF9C3;
       --agent3-accent: #A16207;
+      --agent4-bg: #CCFBF1;
+      --agent4-accent: #0D9488;
+      --agent5-bg: #FFE4DC;
+      --agent5-accent: #E0533D;
       --gemini-bg: #EDE9FE;
       --gemini-accent: #7C3AED;
       --openrouter-bg: #E5E7EB;
@@ -51,6 +55,8 @@
       --pickle-bg: #17301F; --pickle-accent: #4ADE80;
       --muse-bg: #1E2A44; --muse-accent: #60A5FA;
       --agent3-bg: #3A3412; --agent3-accent: #FDE047;
+      --agent4-bg: #123B37; --agent4-accent: #5EEAD4;
+      --agent5-bg: #43201A; --agent5-accent: #FF8A70;
       --gemini-bg: #2C2342; --gemini-accent: #A78BFA;
       --openrouter-bg: #262B33; --openrouter-accent: #D1D5DB;
       --openrouter-selected-bg: #4B5563; --openrouter-selected-text: #F9FAFB;
@@ -228,11 +234,15 @@
     .dash-agent.muse .count-circle { background: var(--muse-accent); }
     .dash-agent.pickle .count-circle { background: var(--pickle-accent); }
     .dash-agent.agent3 .count-circle { background: var(--agent3-accent); }
+    .dash-agent.agent4 .count-circle { background: var(--agent4-accent); }
+    .dash-agent.agent5 .count-circle { background: var(--agent5-accent); }
     .dash-agent.gemini .count-circle { background: var(--gemini-accent); }
     .dash-agent.openrouter .count-circle { background: var(--openrouter-accent); }
     .dash-agent.groq .count-circle { background: var(--groq-accent); }
     html[data-theme="dark"] .dash-agent.openrouter .count-circle, html[data-theme="dark"] .avatar.openrouter { color: #111827; }
     html[data-theme="dark"] .dash-agent.agent3 .count-circle, html[data-theme="dark"] .avatar.agent3 { color: #422006; }
+    html[data-theme="dark"] .dash-agent.agent4 .count-circle, html[data-theme="dark"] .avatar.agent4 { color: #042F2E; }
+    html[data-theme="dark"] .dash-agent.agent5 .count-circle, html[data-theme="dark"] .avatar.agent5 { color: #431407; }
     .dash-agent.zero .count-circle { opacity: 0.45; }
     .remain-count { font-size: 10px; color: #A7F3D0; min-height: 12px; }
     .dash-agent.active { outline: 2px solid #F59E0B; outline-offset: 1px; }
@@ -278,6 +288,8 @@
     .filter-pill.active[data-filter="muse"] { background: var(--muse-bg); color: var(--muse-accent); border-color: var(--muse-accent); }
     .filter-pill.active[data-filter="pickle"] { background: var(--pickle-bg); color: var(--pickle-accent); border-color: var(--pickle-accent); }
     .filter-pill.active[data-filter="agent3"] { background: var(--agent3-bg); color: var(--agent3-accent); border-color: var(--agent3-accent); }
+    .filter-pill.active[data-filter="agent4"] { background: var(--agent4-bg); color: var(--agent4-accent); border-color: var(--agent4-accent); }
+    .filter-pill.active[data-filter="agent5"] { background: var(--agent5-bg); color: var(--agent5-accent); border-color: var(--agent5-accent); }
     .filter-pill.active[data-filter="gemini"] { background: var(--gemini-bg); color: var(--gemini-accent); border-color: var(--gemini-accent); }
     .filter-pill.active[data-filter="openrouter"] { background: var(--openrouter-selected-bg); color: var(--openrouter-selected-text); border-color: var(--openrouter-accent); box-shadow: inset 0 0 0 1px var(--openrouter-accent); }
     .filter-pill.active[data-filter="groq"] { background: var(--groq-bg); color: var(--groq-accent); border-color: var(--groq-accent); }
@@ -394,6 +406,18 @@
       background: var(--agent3-bg);
       border-color: var(--agent3-accent);
       color: var(--agent3-accent);
+    }
+
+    .target-pill.active-agent4 {
+      background: var(--agent4-bg);
+      border-color: var(--agent4-accent);
+      color: var(--agent4-accent);
+    }
+
+    .target-pill.active-agent5 {
+      background: var(--agent5-bg);
+      border-color: var(--agent5-accent);
+      color: var(--agent5-accent);
     }
 
     .target-pill.active-gemini {
@@ -695,6 +719,8 @@
     .avatar.pickle { background: var(--pickle-accent); }
     .avatar.muse { background: var(--muse-accent); }
     .avatar.agent3 { background: var(--agent3-accent); }
+    .avatar.agent4 { background: var(--agent4-accent); }
+    .avatar.agent5 { background: var(--agent5-accent); }
     .avatar.gemini { background: var(--gemini-accent); }
     .avatar.openrouter { background: var(--openrouter-accent); }
     .avatar.groq { background: var(--groq-accent); }
@@ -769,6 +795,8 @@
       color: var(--text);
       border-bottom-left-radius: 4px;
     }
+    .bubble.agent4 { background: var(--agent4-bg); color: var(--text); border-bottom-left-radius: 4px; }
+    .bubble.agent5 { background: var(--agent5-bg); color: var(--text); border-bottom-left-radius: 4px; }
 
     .avatar.user { background: var(--user-accent); }
     .bubble { border-left: 4px solid transparent; }
@@ -776,12 +804,16 @@
     .bubble.pickle { border-left-color: var(--pickle-accent); }
     .bubble.muse { border-left-color: var(--muse-accent); }
     .bubble.agent3 { border-left-color: var(--agent3-accent); }
+    .bubble.agent4 { border-left-color: var(--agent4-accent); }
+    .bubble.agent5 { border-left-color: var(--agent5-accent); }
     .bubble.gemini { border-left-color: var(--gemini-accent); }
     .bubble.openrouter { border-left-color: var(--openrouter-accent); }
     .bubble.groq { border-left-color: var(--groq-accent); }
     .sender-name.pickle { color: var(--pickle-accent); }
     .sender-name.muse { color: var(--muse-accent); }
     .sender-name.agent3 { color: var(--agent3-accent); }
+    .sender-name.agent4 { color: var(--agent4-accent); }
+    .sender-name.agent5 { color: var(--agent5-accent); }
     .sender-name.gemini { color: var(--gemini-accent); }
     .sender-name.openrouter { color: var(--openrouter-accent); }
     .sender-name.groq { color: var(--groq-accent); }
@@ -1102,7 +1134,7 @@
   <div id="loginGate">
     <div class="login-card">
       <h1>🏢 AI 비서실</h1>
-      <p>허용된 Google 계정으로 로그인하면<br>장슈타인 · 피클 AI · 버드 · 미나 · 라우터 · 그록 통합 비서실에 입장합니다.</p>
+      <p>허용된 Google 계정으로 로그인하면<br>장슈타인 · 피클 AI · 버드 · 퍼플렉시티 · 미나 · 라우터 · 클로드 · 그록 통합 비서실에 입장합니다.</p>
       <div id="g_id_signin_btn"></div>
       <div class="login-error" id="loginError"></div>
     </div>
@@ -1130,8 +1162,10 @@
         <button class="dash-agent muse zero" id="dashMuse" onclick="setFeedFilter('muse')"><span class="count-circle" id="countMuse">0</span><span>장슈타인</span><span class="remain-count" id="remainMuse"></span></button>
         <button class="dash-agent pickle zero" id="dashPickle" onclick="setFeedFilter('pickle')"><span class="count-circle" id="countPickle">0</span><span>짠지</span><span class="remain-count" id="remainPickle"></span></button>
         <button class="dash-agent agent3 zero" id="dashAgent3" onclick="setFeedFilter('agent3')"><span class="count-circle" id="countAgent3">0</span><span>버드</span><span class="remain-count" id="remainAgent3"></span></button>
+        <button class="dash-agent agent4 zero" id="dashAgent4" onclick="setFeedFilter('agent4')"><span class="count-circle" id="countAgent4">0</span><span>퍼플렉시티</span><span class="remain-count" id="remainAgent4"></span></button>
         <button class="dash-agent gemini zero" id="dashGemini" onclick="setFeedFilter('gemini')"><span class="count-circle" id="countGemini">0</span><span>미나</span><span class="remain-count" id="remainGemini"></span></button>
         <button class="dash-agent openrouter zero" id="dashOpenrouter" onclick="setFeedFilter('openrouter')"><span class="count-circle" id="countOpenrouter">0</span><span>라우터</span><span class="remain-count" id="remainOpenrouter"></span></button>
+        <button class="dash-agent agent5 zero" id="dashAgent5" onclick="setFeedFilter('agent5')"><span class="count-circle" id="countAgent5">0</span><span>클로드</span><span class="remain-count" id="remainAgent5"></span></button>
         <button class="dash-agent groq zero" id="dashGroq" onclick="setFeedFilter('groq')"><span class="count-circle" id="countGroq">0</span><span>그록</span><span class="remain-count" id="remainGroq"></span></button>
       </div>
       <div id="dashStatus" style="display:none"></div>
@@ -1152,9 +1186,11 @@
           <button class="target-pill active-muse" id="targetMuseBtn" onclick="setTarget('web')">🧠 장슈타인</button>
           <button class="target-pill" id="targetPickleBtn" onclick="setTarget('pickle')">🥒 짠지</button>
           <button class="target-pill" id="targetAgent3Btn" onclick="setTarget('agent3')">🐦 버드</button>
+          <button class="target-pill" id="targetAgent4Btn" onclick="setTarget('agent4')">🔎 퍼플렉시티</button>
           <button class="target-pill" id="targetGeminiBtn" onclick="setTarget('gemini')">✨ 미나</button>
           <button class="target-pill" id="targetOpenrouterBtn" onclick="setTarget('openrouter')">🤖 라우터</button>
           <button class="target-pill" id="targetGroqBtn" onclick="setTarget('groq')">⚡ 그록</button>
+          <button class="target-pill" id="targetAgent5Btn" onclick="setTarget('agent5')">🧠 클로드</button>
           <button class="target-pill" id="targetAllBtn" onclick="setAllTargets()">👥 모두</button>
         </div>
         <div style="font-size:12px;font-weight:800;color:var(--text-sub);margin:8px 0 6px">말머리 — 어떤 모드로 답할까?</div>
@@ -1183,8 +1219,10 @@
         <button class="filter-pill" data-filter="muse" onclick="setFeedFilter('muse')">🧠 장슈타인</button>
         <button class="filter-pill" data-filter="pickle" onclick="setFeedFilter('pickle')">🥒 짠지</button>
         <button class="filter-pill" data-filter="agent3" onclick="setFeedFilter('agent3')">🐦 버드</button>
+        <button class="filter-pill" data-filter="agent4" onclick="setFeedFilter('agent4')">🔎 퍼플렉시티</button>
         <button class="filter-pill" data-filter="gemini" onclick="setFeedFilter('gemini')">✨ 미나</button>
         <button class="filter-pill" data-filter="openrouter" onclick="setFeedFilter('openrouter')">🤖 라우터</button>
+        <button class="filter-pill" data-filter="agent5" onclick="setFeedFilter('agent5')">🧠 클로드</button>
         <button class="filter-pill" data-filter="groq" onclick="setFeedFilter('groq')">⚡ 그록</button>
       </div>
       <div class="room-toolbar">
@@ -1192,6 +1230,8 @@
         <div class="room-actions">
           <button class="mini-btn" id="noticeBtn" onclick="openNoticeModal()">📌 공지 <span id="noticeCountBadge"></span></button>
           <button class="mini-btn" id="agent3InviteOpenBtn" onclick="openAgent3InviteModal()">🐦 버드 초대</button>
+          <button class="mini-btn" id="agent4InviteOpenBtn" onclick="openAgent4InviteModal()">🔎 퍼플렉시티 초대</button>
+          <button class="mini-btn" id="agent5InviteOpenBtn" onclick="openAgent5InviteModal()">🧠 클로드 초대</button>
           <button class="mini-btn" id="shareSelectBtn" onclick="toggleShareSelect()">🔗 공유</button>
           <button class="mini-btn" onclick="clearRoomView()">정리</button>
           <button class="mini-btn" onclick="restoreRoomView()">되돌리기</button>
@@ -1238,8 +1278,10 @@
           <button class="target-pill" data-rtarget="web" onclick="setTarget('web')">🧠 장슈타인</button>
           <button class="target-pill" data-rtarget="pickle" onclick="setTarget('pickle')">🥒 짠지</button>
           <button class="target-pill" data-rtarget="agent3" onclick="setTarget('agent3')">🐦 버드</button>
+          <button class="target-pill" data-rtarget="agent4" onclick="setTarget('agent4')">🔎 퍼플렉시티</button>
           <button class="target-pill" data-rtarget="gemini" onclick="setTarget('gemini')">✨ 미나</button>
           <button class="target-pill" data-rtarget="openrouter" onclick="setTarget('openrouter')">🤖 라우터</button>
+          <button class="target-pill" data-rtarget="agent5" onclick="setTarget('agent5')">🧠 클로드</button>
           <button class="target-pill" data-rtarget="groq" onclick="setTarget('groq')">⚡ 그록</button>
           <button class="target-pill" data-rtarget="all" onclick="setAllTargets()">👥 모두</button>
         </div>
@@ -1308,17 +1350,57 @@
     </div>
   </div>
 
+  <div class="share-modal-bg" id="agent4InviteModalBg" onclick="if(event.target===this) closeAgent4InviteModal()">
+    <div class="share-modal" style="max-width:560px">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+        <div style="font-size:16px;font-weight:900">🔎 퍼플렉시티 전용 초대 링크</div>
+        <button class="mini-btn" onclick="closeAgent4InviteModal()">닫기</button>
+      </div>
+      <div class="invite-card">
+        <div style="font-size:12px;color:var(--text-sub);line-height:1.5">
+          구글 로그인 없이 퍼플렉시티 전용 수신함(<code>/agent4</code>)으로 바로 들어가는 <b>일회용</b> 링크예요. 한 번 들어가면 링크는 소진돼서 다른 사람은 못 들어와요. 역할: 실시간 웹 검색·공식 출처 링크·가격/조건 대조.
+        </div>
+        <button class="send-btn" id="agent4InviteBtn" onclick="issueAgentInvite('agent4', this)">초대 링크 발급하고 안내문 복사</button>
+        <div id="agent4InviteStatus" style="font-size:12px;color:var(--text-sub)"></div>
+        <textarea id="agent4InviteText" style="display:none;min-height:130px;font-size:12px" readonly></textarea>
+        <button class="mini-btn" id="agent4InviteCopyBtn" style="display:none" onclick="copyAgentInviteText('agent4', this)">📋 안내문 다시 복사</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="share-modal-bg" id="agent5InviteModalBg" onclick="if(event.target===this) closeAgent5InviteModal()">
+    <div class="share-modal" style="max-width:560px">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+        <div style="font-size:16px;font-weight:900">🧠 클로드 전용 초대 링크</div>
+        <button class="mini-btn" onclick="closeAgent5InviteModal()">닫기</button>
+      </div>
+      <div class="invite-card">
+        <div style="font-size:12px;color:var(--text-sub);line-height:1.5">
+          구글 로그인 없이 클로드 전용 수신함(<code>/agent5</code>)으로 바로 들어가는 <b>일회용</b> 링크예요. 한 번 들어가면 링크는 소진돼서 다른 사람은 못 들어와요. 역할: 별도 웹 검색 없이 논리 비평·빈틈 지적·간결 정리 전용.
+        </div>
+        <button class="send-btn" id="agent5InviteBtn" onclick="issueAgentInvite('agent5', this)">초대 링크 발급하고 안내문 복사</button>
+        <div id="agent5InviteStatus" style="font-size:12px;color:var(--text-sub)"></div>
+        <textarea id="agent5InviteText" style="display:none;min-height:130px;font-size:12px" readonly></textarea>
+        <button class="mini-btn" id="agent5InviteCopyBtn" style="display:none" onclick="copyAgentInviteText('agent5', this)">📋 안내문 다시 복사</button>
+      </div>
+    </div>
+  </div>
+
   <script>
     const cfg = window.AI_OFFICE_CONFIG || {};
     const BASE_URL = (cfg.RELAY_BASE_URL || "").replace(/\/+$/, "");
 
     /* 세 번째 비서 표시 이름. 이름이 정해지면 여기 한곳만 바꾸면 된다. */
     const AGENT3_NAME = "버드";
+    const AGENT4_NAME = "퍼플렉시티";
+    const AGENT5_NAME = "클로드";
     const AGENT_META = {
       user: { name: "두력이형", cls: "user", avatar: "👑" },
       muse: { name: "장슈타인", cls: "muse", avatar: "🧠" },
       pickle: { name: "짠지형", cls: "pickle", avatar: "🥒" },
       agent3: { name: AGENT3_NAME, cls: "agent3", avatar: "🐦" },
+      agent4: { name: AGENT4_NAME, cls: "agent4", avatar: "🔎" },
+      agent5: { name: AGENT5_NAME, cls: "agent5", avatar: "🧠" },
       gemini: { name: "미나", cls: "gemini", avatar: "✨" },
       openrouter: { name: "라우터", cls: "openrouter", avatar: "🤖" },
       groq: { name: "그록", cls: "groq", avatar: "⚡" },
@@ -1326,7 +1408,7 @@
     };
     /* source(누구 몫인지) -> 담당 비서 */
     function agentOfSource(source) {
-      return { pickle: "pickle", agent3: "agent3", gemini: "gemini", openrouter: "openrouter", groq: "groq" }[source] || "muse";
+      return { pickle: "pickle", agent3: "agent3", agent4: "agent4", agent5: "agent5", gemini: "gemini", openrouter: "openrouter", groq: "groq" }[source] || "muse";
     }
     function metaOfSource(source) { return AGENT_META[agentOfSource(source)]; }
     function metaOfReply(item) {
@@ -1334,7 +1416,19 @@
     }
     let agent3Invited = false;
 
-    let selectedTargets = new Set(JSON.parse(localStorage.getItem("ai_office_targets") || JSON.stringify(["web", "pickle", "agent3", "gemini", "openrouter", "groq"])));
+    const DEFAULT_TARGETS = ["web", "pickle", "agent4", "gemini", "openrouter", "groq", "agent5"];
+    function loadSelectedTargets() {
+      let saved = null;
+      try { saved = JSON.parse(localStorage.getItem("ai_office_targets") || "null"); } catch (e) {}
+      if (!Array.isArray(saved) || !saved.length) return new Set(DEFAULT_TARGETS);
+      // 옛 기본값(버드 포함, 퍼플렉시티·클로드 없음)은 새 7인 기본값으로 1회 마이그레이션
+      if (saved.includes("agent3") && !saved.includes("agent4") && !saved.includes("agent5")) {
+        localStorage.setItem("ai_office_targets", JSON.stringify(DEFAULT_TARGETS));
+        return new Set(DEFAULT_TARGETS);
+      }
+      return new Set(saved);
+    }
+    let selectedTargets = loadSelectedTargets();
     let hiddenIds = new Set();
     let directiveTimer = null;
     let roomTimer = null;
@@ -1360,25 +1454,25 @@
     }
 
     function agentKeyOfItem(item) {
-      return { pickle: "pickle", agent3: "agent3", gemini: "gemini", openrouter: "openrouter", groq: "groq" }[item.source] || "muse";
+      return { pickle: "pickle", agent3: "agent3", agent4: "agent4", agent5: "agent5", gemini: "gemini", openrouter: "openrouter", groq: "groq" }[item.source] || "muse";
     }
 
     function updateDashboard(items) {
-      const counts = { muse: 0, pickle: 0, agent3: 0, gemini: 0, openrouter: 0, groq: 0 };
+      const counts = { muse: 0, pickle: 0, agent3: 0, agent4: 0, agent5: 0, gemini: 0, openrouter: 0, groq: 0 };
       (items || []).forEach(i => {
         if (i.status === "pending") counts[agentKeyOfItem(i)] += 1;
       });
-      const total = counts.muse + counts.pickle + counts.agent3 + counts.gemini + counts.openrouter + counts.groq;
+      const total = counts.muse + counts.pickle + counts.agent3 + counts.agent4 + counts.agent5 + counts.gemini + counts.openrouter + counts.groq;
       const agentsWaiting = Object.values(counts).filter(c => c > 0).length;
       document.getElementById("dashHeadline").innerText = total
         ? `${agentsWaiting}명이 답할 차례`
         : "모두 답 완료 🎉";
       document.getElementById("dashPending").innerText = total ? `대기 ${total}개` : "";
-      [["Muse", counts.muse], ["Pickle", counts.pickle], ["Agent3", counts.agent3], ["Gemini", counts.gemini], ["Openrouter", counts.openrouter], ["Groq", counts.groq]].forEach(([name, c]) => {
+      [["Muse", counts.muse], ["Pickle", counts.pickle], ["Agent3", counts.agent3], ["Agent4", counts.agent4], ["Gemini", counts.gemini], ["Openrouter", counts.openrouter], ["Agent5", counts.agent5], ["Groq", counts.groq]].forEach(([name, c]) => {
         document.getElementById(`count${name}`).innerText = c;
         document.getElementById(`dash${name}`).classList.toggle("zero", c === 0);
       });
-      const labels = { muse: "🧠 장슈타인", pickle: "🥒 짠지", agent3: "🐦 버드", gemini: "✨ 미나", openrouter: "🤖 라우터", groq: "⚡ 그록" };
+      const labels = { muse: "🧠 장슈타인", pickle: "🥒 짠지", agent3: "🐦 버드", agent4: "🔎 퍼플렉시티", gemini: "✨ 미나", openrouter: "🤖 라우터", agent5: "🧠 클로드", groq: "⚡ 그록" };
       const flows = (items || []).filter(i => i.source !== "summary").slice(-3).map(i => {
         const from = (AGENT_META[i.author] || AGENT_META.user).name;
         const to = labels[agentKeyOfItem(i)].split(" ").pop();
@@ -1420,7 +1514,7 @@
       feedFilter = (feedFilter === filter && filter !== "all") ? "all" : filter;
       document.querySelectorAll(".filter-pill").forEach(p =>
         p.classList.toggle("active", p.dataset.filter === feedFilter));
-      [["dashMuse", "muse"], ["dashPickle", "pickle"], ["dashAgent3", "agent3"], ["dashGemini", "gemini"], ["dashOpenrouter", "openrouter"], ["dashGroq", "groq"]].forEach(([id, key]) =>
+      [["dashMuse", "muse"], ["dashPickle", "pickle"], ["dashAgent3", "agent3"], ["dashAgent4", "agent4"], ["dashGemini", "gemini"], ["dashOpenrouter", "openrouter"], ["dashAgent5", "agent5"], ["dashGroq", "groq"]].forEach(([id, key]) =>
         document.getElementById(id).classList.toggle("active", feedFilter === key));
       const roomBtn = document.querySelectorAll(".tab-btn")[1];
       if (roomBtn && !document.getElementById("panel-room").classList.contains("active")) {
@@ -1520,6 +1614,8 @@
       initComposerState();
       initPush();
       refreshAgent3InviteStatus();
+      refreshAgentInviteStatus('agent4');
+      refreshAgentInviteStatus('agent5');
       pollDirectives();
       pollFeed();
       if (directiveTimer) clearInterval(directiveTimer);
@@ -1671,8 +1767,10 @@
       { key: "pickle", label: "🥒 짠지" },
       { key: "muse", label: "🧠 장슈타인" },
       { key: "agent3", label: "🐦 버드" },
+      { key: "agent4", label: "🔎 퍼플렉시티" },
       { key: "gemini", label: "✨ 미나" },
       { key: "openrouter", label: "🤖 라우터" },
+      { key: "agent5", label: "🧠 클로드" },
       { key: "groq", label: "⚡ 그록" },
     ];
     let taskOwnerIdx = 0;
@@ -1785,7 +1883,7 @@
     }
 
     /* Tab 1: 비서실 지시 */
-    const ALL_TARGETS = ["web", "pickle", "agent3", "gemini", "openrouter", "groq"];
+    const ALL_TARGETS = ["web", "pickle", "agent4", "gemini", "openrouter", "groq", "agent5"];
     const isAllTargets = () => ALL_TARGETS.every(t => selectedTargets.has(t));
 
     function renderTargets() {
@@ -1793,6 +1891,10 @@
       document.getElementById("targetPickleBtn").className = selectedTargets.has("pickle") ? "target-pill active-pickle" : "target-pill";
       const aBtn = document.getElementById("targetAgent3Btn");
       if (aBtn) aBtn.className = selectedTargets.has("agent3") ? "target-pill active-agent3" : "target-pill";
+      const a4Btn = document.getElementById("targetAgent4Btn");
+      if (a4Btn) a4Btn.className = selectedTargets.has("agent4") ? "target-pill active-agent4" : "target-pill";
+      const a5Btn = document.getElementById("targetAgent5Btn");
+      if (a5Btn) a5Btn.className = selectedTargets.has("agent5") ? "target-pill active-agent5" : "target-pill";
       const gBtn = document.getElementById("targetGeminiBtn");
       if (gBtn) gBtn.className = selectedTargets.has("gemini") ? "target-pill active-gemini" : "target-pill";
       const pBtn = document.getElementById("targetOpenrouterBtn");
@@ -1801,7 +1903,7 @@
       if (qBtn) qBtn.className = selectedTargets.has("groq") ? "target-pill active-groq" : "target-pill";
       const allBtn = document.getElementById("targetAllBtn");
       if (allBtn) allBtn.className = isAllTargets() ? "target-pill active-muse" : "target-pill";
-      const names = { web: "장슈타인", pickle: "짠지", agent3: "버드", gemini: "미나", openrouter: "라우터", groq: "그록" };
+      const names = { web: "장슈타인", pickle: "짠지", agent3: "버드", agent4: "퍼플렉시티", gemini: "미나", openrouter: "라우터", agent5: "클로드", groq: "그록" };
       const picked = ALL_TARGETS.filter(t => selectedTargets.has(t)).map(t => names[t]);
       const inp = document.getElementById("directiveInput");
       if (inp) inp.placeholder = (picked.length === ALL_TARGETS.length ? "모두" : picked.join(" + ")) + "한테 1회 질문...";
@@ -1974,6 +2076,63 @@
       }
     }
 
+    /* 퍼플렉시티·클로드 초대: 버드와 같은 일회용 링크 발급 -> 안내문 복사 흐름 */
+    const INBOX_INVITE_META = {
+      agent4: { name: AGENT4_NAME, emoji: "🔎" },
+      agent5: { name: AGENT5_NAME, emoji: "🧠" },
+    };
+    const inboxInvited = { agent4: false, agent5: false };
+
+    async function refreshAgentInviteStatus(agent) {
+      try {
+        const data = await apiFetch(`/api/${agent}/status`);
+        inboxInvited[agent] = Boolean(data.invited);
+        const btn = document.getElementById(`${agent}InviteBtn`);
+        if (btn && inboxInvited[agent]) btn.innerText = "초대 링크 재발급하고 안내문 복사";
+      } catch (e) { /* 옛 서버면 조용히 넘어간다 */ }
+    }
+
+    async function issueAgentInvite(agent, btn) {
+      const meta = INBOX_INVITE_META[agent];
+      if (inboxInvited[agent] && !confirm(`새 초대 링크를 발급하면 이전 링크·${meta.name} 세션은 바로 무효가 돼요. 계속할까요?`)) return;
+      const statusEl = document.getElementById(`${agent}InviteStatus`);
+      const textEl = document.getElementById(`${agent}InviteText`);
+      const copyBtn = document.getElementById(`${agent}InviteCopyBtn`);
+      btn.disabled = true;
+      statusEl.innerText = "발급 중…";
+      try {
+        const data = await apiFetch(`/api/${agent}/invite`, { method: "POST", body: "{}" });
+        inboxInvited[agent] = true;
+        btn.innerText = "초대 링크 재발급하고 안내문 복사";
+        textEl.value = data.invite_text || "";
+        textEl.style.display = "block";
+        copyBtn.style.display = "block";
+        const copied = await copyText(textEl.value, null);
+        if (copied) {
+          statusEl.innerText = `✅ 안내문이 복사됐어요. ${meta.name}에게 그대로 붙여넣어 주세요.`;
+        } else {
+          statusEl.innerText = "자동 복사가 안 됐어요. 아래 글을 길게 눌러 전체 복사해 주세요.";
+          textEl.focus();
+          textEl.select();
+        }
+      } catch (e) {
+        statusEl.innerText = "발급 실패: " + e.message;
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    async function copyAgentInviteText(agent, btn) {
+      const textEl = document.getElementById(`${agent}InviteText`);
+      const statusEl = document.getElementById(`${agent}InviteStatus`);
+      const copied = await copyText(textEl.value, btn);
+      if (!copied) {
+        statusEl.innerText = "자동 복사가 안 됐어요. 위 글을 길게 눌러 전체 복사해 주세요.";
+        textEl.focus();
+        textEl.select();
+      }
+    }
+
     /* 파일·사진 첨부 */
     const MAX_FILES = 5;
     const MAX_FILE_SIZE = 10 * 1024 * 1024;
@@ -2128,7 +2287,7 @@
 
     function replyToPost(name, text, source) {
       // 답장은 그 비서 한 명한테만 간다. 대상 칩도 그 비서만 켜서 보여준다.
-      const target = ["web","pickle","agent3","gemini","openrouter","groq"].includes(source) ? source : "web";
+      const target = ["web","pickle","agent3","agent4","agent5","gemini","openrouter","groq"].includes(source) ? source : "web";
       pendingReplySource = target;
       selectedTargets = new Set([target]);
       setMeetingMode(false);
@@ -2290,7 +2449,7 @@
         listEl.innerHTML = "";
         const toAck = [];
 
-        const whoOf = src => ({ pickle: "🥒 짠지", agent3: `🐦 ${AGENT3_NAME}`, gemini: "✨ 미나", openrouter: "🤖 라우터", groq: "⚡ 그록" }[src] || "🧠 장슈타인");
+        const whoOf = src => ({ pickle: "🥒 짠지", agent3: `🐦 ${AGENT3_NAME}`, agent4: `🔎 ${AGENT4_NAME}`, gemini: "✨ 미나", openrouter: "🤖 라우터", agent5: `🧠 ${AGENT5_NAME}`, groq: "⚡ 그록" }[src] || "🧠 장슈타인");
         const groups = [];
         const seen = new Map();
         items.forEach(item => {
@@ -2360,8 +2519,8 @@
       applyComposerUI(true, turns);
     }
 
-    const MEETING_ORDER = ["agent3", "gemini", "groq", "openrouter", "web", "pickle"];
-    const MEETING_NAMES = { gemini: "미나", groq: "그록", openrouter: "라우터", web: "장슈타인", agent3: "버드", pickle: "짠지" };
+    const MEETING_ORDER = ["agent4", "gemini", "groq", "openrouter", "agent5", "web", "pickle", "agent3"];
+    const MEETING_NAMES = { agent4: "퍼플렉시티", gemini: "미나", groq: "그록", openrouter: "라우터", agent5: "클로드", web: "장슈타인", agent3: "버드", pickle: "짠지" };
 
     function getChosenMeetingTargets() {
       return MEETING_ORDER.filter(t => selectedTargets.has(t));
@@ -2655,7 +2814,7 @@
             area.appendChild(row);
           } else if (!isDupQuestion) {
             // 2턴 이후 중계문은 가운데 한 줄 배지로 접기
-            const targetLabel = { pickle: "피클AI", agent3: AGENT3_NAME }[item.source] || "장슈타인";
+            const targetLabel = { pickle: "피클AI", agent3: AGENT3_NAME, agent4: AGENT4_NAME, agent5: AGENT5_NAME }[item.source] || "장슈타인";
             const relay = document.createElement("div");
             relay.className = "relay-badge";
             relay.dataset.id = item.id;
@@ -2946,6 +3105,24 @@
     }
     function closeAgent3InviteModal() {
       const bg = document.getElementById("agent3InviteModalBg");
+      if (bg) bg.classList.remove("show");
+    }
+    function openAgent4InviteModal() {
+      const bg = document.getElementById("agent4InviteModalBg");
+      if (bg) bg.classList.add("show");
+      refreshAgentInviteStatus("agent4");
+    }
+    function closeAgent4InviteModal() {
+      const bg = document.getElementById("agent4InviteModalBg");
+      if (bg) bg.classList.remove("show");
+    }
+    function openAgent5InviteModal() {
+      const bg = document.getElementById("agent5InviteModalBg");
+      if (bg) bg.classList.add("show");
+      refreshAgentInviteStatus("agent5");
+    }
+    function closeAgent5InviteModal() {
+      const bg = document.getElementById("agent5InviteModalBg");
       if (bg) bg.classList.remove("show");
     }
     function openNoticeModal() {

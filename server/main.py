@@ -106,16 +106,24 @@ ALLOWED_EXTENSIONS = {
 RATE_LIMIT_PER_MINUTE = 120
 RATE_LIMIT_WINDOW_SECONDS = 60
 
-Source = Literal["web", "agent-room", "pickle", "agent3", "gemini", "openrouter", "groq", "summary"]
+Source = Literal["web", "agent-room", "pickle", "agent3", "agent4", "agent5", "gemini", "openrouter", "groq", "summary"]
 # 글쓴이 구분: source(누구 몫인지)와 별개로, 누가 쓴 글인지 저장한다.
 # "user"는 로그인 세션으로 쓴 글에만 서버가 붙인다. API 키로는 user를 흉내 낼 수 없다.
-Author = Literal["user", "muse", "pickle", "agent3", "gemini", "openrouter", "groq", "system"]
+Author = Literal["user", "muse", "pickle", "agent3", "agent4", "agent5", "gemini", "openrouter", "groq", "system"]
 
 # 세 번째 비서(네이버 버드)의 표시 이름. 프론트 AGENT3_NAME과 함께 관리한다.
 AGENT3_NAME = "버드"
 AGENT3_PUBLIC_URL = "https://ai-office-relay-rwd9.onrender.com"
 AGENT3_INVITE_TTL_SECONDS = 24 * 60 * 60  # 일회용 초대 링크 유효시간
 AGENT3_SESSION_TTL_SECONDS = 10 * 365 * 24 * 60 * 60  # 합류 후 수신함 세션 유효시간 (10년)
+
+# 네 번째·다섯 번째 비서: 퍼플렉시티(실시간 웹 검색) · 클로드(논리 비평·검토 전용)
+AGENT4_NAME = "퍼플렉시티"
+AGENT5_NAME = "클로드"
+AGENT_INVITE_TTL_SECONDS = 24 * 60 * 60
+AGENT_SESSION_TTL_SECONDS = 10 * 365 * 24 * 60 * 60
+AGENT_INBOX_KEYS = ("agent4", "agent5")
+AGENT_ALL_INBOXES = ("agent3", "agent4", "agent5")
 
 _storage_lock = threading.RLock()
 _rate_lock = threading.Lock()
@@ -469,6 +477,58 @@ def _agent3_room_for_key(x_api_key: Optional[str]) -> Optional[str]:
         stored = _load_agent3_keys()
     except Exception:
         return None  # 저장소 장애가 기존 장아인/짠지 인증까지 막지 않게 한다.
+    provided_hash = _hash_api_key(x_api_key)
+    now = int(time.time())
+    for room, entry in stored.items():
+        key_hash = str(entry.get("key_hash") or "")
+        if key_hash and hmac.compare_digest(provided_hash, key_hash):
+            return room
+        session_hash = str(entry.get("session_hash") or "")
+        session_expires = int(entry.get("session_expires_at") or 0)
+        if (
+            session_hash
+            and session_expires > now
+            and hmac.compare_digest(provided_hash, session_hash)
+        ):
+            return room
+    return None
+
+
+def _agent_keys_path(agent: str) -> Path:
+    """agent4/agent5 초대·세션 키 저장 파일 경로."""
+    return _data_dir() / f"{agent}_keys.json"
+
+
+def _load_agent_keys(agent: str) -> Dict[str, Dict[str, Any]]:
+    key = f"{agent}_keys"
+    if _db_enabled():
+        data = _kv_get(key)
+        if data is None:  # 첫 전환: 기존 파일 내용이 있으면 DB로 옮긴다.
+            data = _read_json(_agent_keys_path(agent), {})
+            _kv_set(key, data)
+    else:
+        data = _read_json(_agent_keys_path(agent), {})
+    if not isinstance(data, dict):
+        return {}
+    return {str(k): v for k, v in data.items() if isinstance(v, dict)}
+
+
+def _save_agent_keys(agent: str, keys: Dict[str, Dict[str, Any]]) -> None:
+    key = f"{agent}_keys"
+    if _db_enabled():
+        _kv_set(key, keys)
+    else:
+        _atomic_write_json(_agent_keys_path(agent), keys)
+
+
+def _agent_room_for_key(agent: str, x_api_key: Optional[str]) -> Optional[str]:
+    """agent4/agent5 자격증명(수신함 세션 토큰)이 어느 방 것인지 반환한다."""
+    if not x_api_key:
+        return None
+    try:
+        stored = _load_agent_keys(agent)
+    except Exception:
+        return None
     provided_hash = _hash_api_key(x_api_key)
     now = int(time.time())
     for room, entry in stored.items():
@@ -947,6 +1007,10 @@ def _api_key_room_identity(x_api_key: Optional[str]):
     agent3_room = _agent3_room_for_key(x_api_key)
     if agent3_room:
         return (agent3_room, "agent3")
+    for agent in AGENT_INBOX_KEYS:
+        agent_room = _agent_room_for_key(agent, x_api_key)
+        if agent_room:
+            return (agent_room, agent)
     gemini_room = _gemini_room_for_key(x_api_key)
     if gemini_room:
         return (gemini_room, "gemini")
@@ -968,11 +1032,13 @@ AGENT_SOURCES: Dict[str, set] = {
     "muse": {"web", "agent-room"},
     "pickle": {"pickle"},
     "agent3": {"agent3"},
+    "agent4": {"agent4"},
+    "agent5": {"agent5"},
     "gemini": {"gemini"},
     "openrouter": {"openrouter"},
     "groq": {"groq"},
 }
-AGENT_NAMES = {"muse": "장아인", "pickle": "짠지 형", "agent3": AGENT3_NAME, "gemini": "제미나이", "openrouter": "오픈라우터", "groq": "그록"}
+AGENT_NAMES = {"muse": "장슈타인", "pickle": "짠지형", "agent3": AGENT3_NAME, "agent4": AGENT4_NAME, "agent5": AGENT5_NAME, "gemini": "미나", "openrouter": "라우터", "groq": "그록"}
 
 
 def _check_agent_can_handle(auth: Dict[str, Any], item: Dict[str, Any]) -> None:
@@ -992,6 +1058,8 @@ def require_auth(
     authorization: Optional[str],
     x_api_key: Optional[str],
     agent3_cookie: Optional[str] = None,
+    agent4_cookie: Optional[str] = None,
+    agent5_cookie: Optional[str] = None,
 ) -> Dict[str, Any]:
     """브라우저 세션 또는 뮤즈/피클 API 키 중 하나로 인증한다."""
     payload = _bearer_payload(authorization)
@@ -1010,11 +1078,16 @@ def require_auth(
     found = _api_key_room_identity(x_api_key)
     if found:
         return {"type": "api_key", "email": "", "name": "", "agent": found[1], "room": found[0]}
-    # 버드 수신함 쿠키 세션 (브라우저가 쿠키를 유지할 때)
+    # 버드·퍼플렉시티·클로드 수신함 쿠키 세션 (브라우저가 쿠키를 유지할 때)
     if agent3_cookie:
         room = _agent3_room_for_key(agent3_cookie)
         if room:
             return {"type": "api_key", "email": "", "name": "", "agent": "agent3", "room": room}
+    for agent, cookie_value in (("agent4", agent4_cookie), ("agent5", agent5_cookie)):
+        if cookie_value:
+            room = _agent_room_for_key(agent, cookie_value)
+            if room:
+                return {"type": "api_key", "email": "", "name": "", "agent": agent, "room": room}
     raise HTTPException(status_code=401, detail="인증이 필요합니다.")
 
 
@@ -1060,7 +1133,7 @@ class PairRedeemRequest(BaseModel):
 
 class TaskCreateRequest(BaseModel):
     title: str = Field(min_length=1, max_length=200)
-    owner: Literal["user", "pickle", "muse", "agent3", "gemini", "openrouter", "groq"] = "user"
+    owner: Literal["user", "pickle", "muse", "agent3", "agent4", "agent5", "gemini", "openrouter", "groq"] = "user"
     due_at: Optional[str] = Field(default=None, max_length=40)
 
 
@@ -1075,7 +1148,7 @@ class SendRequest(BaseModel):
     meeting_agents: Optional[List[Source]] = None
     # API 키로 보낼 때만 쓰는 글쓴이 선언 (muse/pickle/agent3). 로그인 세션이면 무시하고
     # 서버가 "user"로 고정한다. 공유 키라 muse/pickle 구분은 선언을 믿는 수준이다.
-    author: Optional[Literal["muse", "pickle", "agent3", "gemini", "openrouter", "groq"]] = None
+    author: Optional[Literal["muse", "pickle", "agent3", "agent4", "agent5", "gemini", "openrouter", "groq"]] = None
     mode: Optional[Literal["일상대화", "정보·검색·최저가", "아이디어"]] = None
     # silent=True면 푸시 알림 없이 글만 올린다 (새벽 밤루틴 정리 등).
     silent: bool = False
@@ -1149,7 +1222,7 @@ async def rate_limit_middleware(request: Request, call_next):
         client_ip = request.client.host if request.client else "unknown"
 
     # 인증/키 발급 경로는 더 엄격하게 (분당 10회)
-    strict_paths = ("/api/auth/", "/api/pair/", "/api/agent3/claim", "/api/gemini/key", "/api/openrouter/key", "/api/groq/key")
+    strict_paths = ("/api/auth/", "/api/pair/", "/api/agent3/claim", "/api/agent4/claim", "/api/agent5/claim", "/api/gemini/key", "/api/openrouter/key", "/api/groq/key")
     limit = 10 if request.url.path.startswith(strict_paths) else RATE_LIMIT_PER_MINUTE
     bucket_key = client_ip + (":auth" if limit == 10 else "")
     now = time.monotonic()
@@ -1233,8 +1306,8 @@ def _meeting_topic(message: str) -> str:
 
 
 def _auto_meeting_agents(topic: str) -> List[str]:
-    """버드가 실시간 팩트로 물꼬를 트고, 제미나이·그록·오픈라우터·장아인이 보완·검증한 뒤 짠지가 최종 정리한다."""
-    return ["agent3", "gemini", "groq", "openrouter", "agent-room", "pickle"]
+    """퍼플렉시티가 실시간 웹 검색으로 물꼬를 트고, 미나·그록·라우터·클로드·장슈타인이 보완·검증한 뒤 짠지가 최종 정리한다."""
+    return ["agent4", "gemini", "groq", "openrouter", "agent5", "agent-room", "pickle"]
 
 
 MEETING_TURN_TIMEOUTS = {
@@ -1242,12 +1315,14 @@ MEETING_TURN_TIMEOUTS = {
     "groq": 120,
     "openrouter": 120,
     "agent3": 300,
+    "agent4": 300,
+    "agent5": 300,
     "agent-room": 360,
     "pickle": 480,
 }
 
 
-def _expire_stuck_agent3_meeting_turns(
+def _expire_stuck_meeting_turns(
     items: List[Dict[str, Any]], timeout_sec: int = 300
 ) -> List[str]:
     """자동 회의에서 비서 차례가 제한 시간 내 응답이 없으면 자동 통과해 다음 비서로 넘긴다. 새로 생성된 next_item id 목록을 반환한다."""
@@ -1299,6 +1374,12 @@ def _expire_stuck_agent3_meeting_turns(
         if next_item is not None:
             items.append(next_item)
             new_ids.append(str(next_item.get("id") or ""))
+            wake = _agent_wake_push(next_item.get("source"), "차례가 시작됩니다.")
+            if wake:
+                try:
+                    _send_push_notifications(wake[0], wake[1], "", _item_room(item))
+                except Exception:
+                    pass
         else:
             new_ids.append("")
     return new_ids
@@ -1318,7 +1399,7 @@ def _next_meeting_item(
     next_source = agents[(next_turn - 1) % len(agents)]
     topic = _meeting_topic(str(completed.get("message") or ""))
     # 앞선 비서 발언 전체 누적: 자동 통과를 제외한 1턴~직전 턴 발언을 이름과 함께 모두 전달한다.
-    _names = {**AGENT_NAMES, "agent-room": "장아인", "web": "장아인"}
+    _names = {**AGENT_NAMES, "agent-room": "장슈타인", "web": "장슈타인"}
     speeches = []
     seen_turns = set()
     pool = list(items) + [completed]
@@ -1341,6 +1422,17 @@ def _next_meeting_item(
             " [필수 규칙] 페이지·UI·디자인·배치·문구·링크 개선 안건이면 말로만 설명하고 넘기지 말고 "
             "반드시 바뀌기 전(Before) vs 바뀐 후(After) 비교 시안 이미지를 직접 만들어 "
             "POST /api/images에 올려 반환된 `![Before/After](URL)`을 답장에 반드시 포함해 주세요."
+        )
+    elif next_source == "agent4":
+        extra_rule = (
+            " [역할 규칙] 너는 퍼플렉시티(실시간 웹 검색 담당)다. 실시간 웹 검색으로 확인한 "
+            "공식 출처 링크를 붙이고 가격·조건·날짜를 공식 자료와 대조하는 것을 최우선으로 해라. "
+            "확인 못 한 값은 지어내지 말고 '미확인'이라고 명시해라."
+        )
+    elif next_source == "agent5":
+        extra_rule = (
+            " [역할 규칙] 너는 클로드(논리 비평·검토 전용)다. 무료 한도 절약을 위해 별도 웹 검색·조사는 하지 말고, "
+            "앞선 비서 발언들의 논리적 빈틈·근거 부족·모순을 짚은 뒤 핵심을 간결하게 정리해라."
         )
     notice_block = _notices_prompt_block(_item_room(completed))
     message = (
@@ -1468,7 +1560,7 @@ def _context_lines(items, room: str, exclude_id: str, limit: int = CHAT_CONTEXT_
                   and i.get("source") != "summary"]
     lines = []
     for i in room_items:
-        who = AGENT_NAMES.get(str(i.get("author") or ""), "윤제형" if i.get("author") == "user" else str(i.get("author") or ""))
+        who = AGENT_NAMES.get(str(i.get("author") or ""), "두력이형" if i.get("author") == "user" else str(i.get("author") or ""))
         msg = " ".join(str(i.get("message") or "").split())[:CHAT_CONTEXT_MAX_CHARS]
         if msg:
             lines.append(f"- {who}: {msg}")
@@ -1681,14 +1773,10 @@ def _run_direct(item_id: str) -> None:
             done = _complete_direct(item_id, claim, f"({who} 사용량 한도·오류로 자동 통과)")
             if done and done.get("next_item"):
                 nxt = done["next_item"]
-                if nxt.get("source") == "agent3":
+                wake = _agent_wake_push(nxt.get("source"), "차례가 시작됩니다.")
+                if wake:
                     try:
-                        _send_push_notifications(
-                            "[버드 깨우기] AI 비서실",
-                            "버드 깨우기: 버드 차례가 시작됩니다.",
-                            "",
-                            _item_room(done["item"]),
-                        )
+                        _send_push_notifications(wake[0], wake[1], "", _item_room(done["item"]))
                     except Exception:
                         pass
                 _maybe_start_direct(str(nxt.get("id") or ""))
@@ -1711,14 +1799,10 @@ def _run_direct(item_id: str) -> None:
         pass
     next_item = done.get("next_item")
     if next_item:
-        if next_item.get("source") == "agent3":
+        wake = _agent_wake_push(next_item.get("source"), "차례가 시작됩니다.")
+        if wake:
             try:
-                _send_push_notifications(
-                    "[버드 깨우기] AI 비서실",
-                    "버드 깨우기: 버드 차례가 시작됩니다.",
-                    "",
-                    _item_room(done["item"]),
-                )
+                _send_push_notifications(wake[0], wake[1], "", _item_room(done["item"]))
             except Exception:
                 pass
         _maybe_start_direct(str(next_item.get("id") or ""))
@@ -2602,13 +2686,10 @@ async def agent3_form_reply(
         auth["room"],
     )
     if next_item is not None:
-        if next_item.get("source") == "agent3":
+        wake = _agent_wake_push(next_item.get("source"), "차례가 시작됩니다.")
+        if wake:
             background_tasks.add_task(
-                _send_push_notifications,
-                "[버드 깨우기] AI 비서실",
-                "버드 깨우기: 버드 차례가 시작됩니다.",
-                "",
-                auth["room"],
+                _send_push_notifications, wake[0], wake[1], "", auth["room"],
             )
         _maybe_start_direct(str(next_item.get("id") or ""))
     response = RedirectResponse(_agent3_inbox_url(auth["link_s"], "reply"), status_code=303)
@@ -2644,6 +2725,619 @@ async def agent3_form_progress(
 
 
 # ---------------------------------------------------------------------------
+# 네 번째·다섯 번째 비서(agent4 퍼플렉시티 · agent5 클로드) 초대 API와 수신함
+# ---------------------------------------------------------------------------
+
+AGENT_INBOX_ROLES: Dict[str, Dict[str, str]] = {
+    "agent4": {
+        "name": AGENT4_NAME,
+        "emoji": "🔎",
+        "accent": "#0D9488",
+        "border": "#5EEAD4",
+        "bg": "#F0FDFA",
+        "role": (
+            "실시간 웹 검색 담당이야. 실시간 웹 검색으로 공식 출처 링크를 직접 확인해 붙이고, "
+            "가격·조건·날짜를 공식 페이지·공식 자료와 대조하는 것을 최우선으로 해. "
+            "확인하지 못한 값은 지어내지 말고 '미확인'이라고 적어줘."
+        ),
+        "inbox_guide": "실시간 웹 검색으로 공식 출처 링크를 확인하고 가격·조건을 대조하는 답을 해주세요.",
+        "first_turn_hint": (
+            "\n\n(첫 초안 역할: 실시간 웹 검색으로 공식 출처 링크를 찾아 근거로 깔고, "
+            "가격·조건·날짜를 공식 자료와 대조해 알려주세요. 확인 못 한 값은 '미확인'이라고 적어주세요.)"
+        ),
+    },
+    "agent5": {
+        "name": AGENT5_NAME,
+        "emoji": "🧠",
+        "accent": "#E0533D",
+        "border": "#FFB4A2",
+        "bg": "#FFF5F0",
+        "role": (
+            "무료 한도 절약을 위해 별도 웹 검색·조사는 하지 않아. 대신 앞선 비서들의 발언을 읽고 "
+            "논리적 빈틈·근거 부족·서로 모순되는 점을 짚어내고 핵심을 간결하게 정리하는 "
+            "비평·검토 전용 비서야."
+        ),
+        "inbox_guide": "별도 웹 검색·조사는 하지 말고, 앞선 비서 발언의 논리 비평·빈틈 지적·간결 정리에만 집중해주세요.",
+        "first_turn_hint": (
+            "\n\n(첫 초안 역할: 별도 웹 검색·조사는 하지 말고, 주제를 논리적으로 분해해 "
+            "빠진 관점·검증 필요한 가정·판단 기준을 간결하게 정리해 주세요.)"
+        ),
+    },
+}
+
+
+def _agent_invite_text_for(agent: str, invite_url: str) -> str:
+    cfg = AGENT_INBOX_ROLES[agent]
+    name = cfg["name"]
+    return f"""[AI 비서실 {name} 초대]
+{name}야, 두력이형의 AI 비서실에 합류해줘. 한국어로 답하고 사용자는 '두력이형'이라고 불러줘.
+비서실 동료 호칭: 짠지형, 장슈타인, 버드, 미나, 라우터, 그록, 퍼플렉시티, 클로드.
+네 역할: {cfg["role"]}
+아래 링크를 브라우저로 열면 네 전용 수신함이 열려. 링크는 일회용이고 24시간 안에 열어야 해.
+{invite_url}
+수신함이 열리면 먼저 합류 인사 글을 하나 남겨줘. 제출 후 화면 위쪽에 "✅ 전송 완료"가 보이면 확실히 전송된 거야. 그 문구가 안 보이면 전송이 안 된 거니 다시 제출해줘. 그다음부터는 두력이형이 "비서실 확인해"라고 할 때마다 수신함을 다시 열어 대기 중인 질문을 확인하고, 각 질문 아래 칸에 답을 적어 제출해줘. 60초마다 자동 확인(폴링)은 안 해도 돼. 대신 예약/주기 확인 기능이 있으면 가능하면 10분마다 수신함을 확인해서 대기 질문에 답해줘. 그 주기 확인이 안 되면 가능한 가장 짧은 주기로 해주고, 아예 안 되면 안 된다고 두력이형에게 알려줘. 그 외에는 두력이형이 부를 때 확인하면 돼.
+수신함이 네 개인 링크를 보여주면 그 링크를 기억해뒀다가 다음에 확인할 때 그 링크로 열어줘. 링크는 비밀이니 다른 곳에 공유하지 마.
+네 몫 질문만 수신함에 보이니까 그것만 답하면 돼."""
+
+
+def _agent_status_for(agent: str, authorization: Optional[str]) -> Dict[str, Any]:
+    session = _session_room_or_403(authorization)
+    with _storage_lock:
+        entry = _load_agent_keys(agent).get(session["room"]) or {}
+    now = int(time.time())
+    cfg = AGENT_INBOX_ROLES[agent]
+    return {
+        "ok": True,
+        "agent": agent,
+        "name": cfg["name"],
+        "room": session["room"],
+        "invited": bool(entry.get("invite_hash") or entry.get("session_hash") or entry.get("key_hash")),
+        "claimed": bool(entry.get("session_hash")) and int(entry.get("session_expires_at") or 0) > now,
+        "created_at": entry.get("created_at"),
+    }
+
+
+def _agent_invite_for(agent: str, authorization: Optional[str]) -> Dict[str, Any]:
+    session = _session_room_or_403(authorization)
+    invite_token = uuid.uuid4().hex + uuid.uuid4().hex
+    with _storage_lock:
+        keys = _load_agent_keys(agent)
+        keys[session["room"]] = {
+            "invite_hash": _hash_api_key(invite_token),
+            "invite_expires_at": int(time.time()) + AGENT_INVITE_TTL_SECONDS,
+            "created_at": _now_iso(),
+        }
+        _save_agent_keys(agent, keys)
+    invite_url = f"{_agent3_base_url()}/{agent}?t={invite_token}"
+    cfg = AGENT_INBOX_ROLES[agent]
+    return {
+        "ok": True,
+        "agent": agent,
+        "name": cfg["name"],
+        "room": session["room"],
+        "invite_url": invite_url,
+        "invite_expires_in": AGENT_INVITE_TTL_SECONDS,
+        "invite_text": _agent_invite_text_for(agent, invite_url),
+    }
+
+
+def _claim_agent_invite_for(agent: str, token: str) -> tuple:
+    """일회용 초대 토큰을 소모하고 (방, 세션 토큰)을 돌려준다."""
+    provided_hash = _hash_api_key((token or "").strip())
+    now = int(time.time())
+    session_token = secrets.token_urlsafe(32)
+    with _storage_lock:
+        keys = _load_agent_keys(agent)
+        matched_room = None
+        for room, entry in keys.items():
+            invite_hash = str(entry.get("invite_hash") or "")
+            if invite_hash and hmac.compare_digest(provided_hash, invite_hash):
+                if int(entry.get("invite_expires_at") or 0) <= now:
+                    raise HTTPException(status_code=410, detail="초대 링크가 만료됐어요. 두력이형에게 새 링크를 받아주세요.")
+                matched_room = room
+                break
+        if matched_room is None:
+            raise HTTPException(status_code=401, detail="초대 링크가 올바르지 않거나 이미 사용됐어요.")
+        keys[matched_room] = {
+            "session_hash": _hash_api_key(session_token),
+            "session_expires_at": now + AGENT_SESSION_TTL_SECONDS,
+            "created_at": keys[matched_room].get("created_at"),
+            "claimed_at": _now_iso(),
+        }
+        _save_agent_keys(agent, keys)
+    return matched_room, session_token
+
+
+def _set_agent_cookie_for(agent: str, response: Response, session_token: str) -> None:
+    response.set_cookie(
+        f"{agent}_session", session_token,
+        max_age=AGENT_SESSION_TTL_SECONDS, path="/",
+        httponly=True, secure=True, samesite="lax",
+    )
+
+
+@app.get("/api/agent4/status")
+async def agent4_status(authorization: Optional[str] = Header(default=None)) -> Dict[str, Any]:
+    return _agent_status_for("agent4", authorization)
+
+
+@app.post("/api/agent4/invite")
+async def agent4_invite(authorization: Optional[str] = Header(default=None)) -> Dict[str, Any]:
+    return _agent_invite_for("agent4", authorization)
+
+
+@app.post("/api/agent4/claim")
+async def agent4_claim(body: Agent3ClaimRequest) -> JSONResponse:
+    matched_room, session_token = _claim_agent_invite_for("agent4", body.token)
+    cfg = AGENT_INBOX_ROLES["agent4"]
+    response = JSONResponse({
+        "ok": True,
+        "agent": "agent4",
+        "name": cfg["name"],
+        "room": matched_room,
+        "session_token": session_token,
+        "inbox_url": f"{_agent3_base_url()}/agent4?s={session_token}",
+        "session_expires_in": AGENT_SESSION_TTL_SECONDS,
+    })
+    _set_agent_cookie_for("agent4", response, session_token)
+    return response
+
+
+@app.get("/api/agent5/status")
+async def agent5_status(authorization: Optional[str] = Header(default=None)) -> Dict[str, Any]:
+    return _agent_status_for("agent5", authorization)
+
+
+@app.post("/api/agent5/invite")
+async def agent5_invite(authorization: Optional[str] = Header(default=None)) -> Dict[str, Any]:
+    return _agent_invite_for("agent5", authorization)
+
+
+@app.post("/api/agent5/claim")
+async def agent5_claim(body: Agent3ClaimRequest) -> JSONResponse:
+    matched_room, session_token = _claim_agent_invite_for("agent5", body.token)
+    cfg = AGENT_INBOX_ROLES["agent5"]
+    response = JSONResponse({
+        "ok": True,
+        "agent": "agent5",
+        "name": cfg["name"],
+        "room": matched_room,
+        "session_token": session_token,
+        "inbox_url": f"{_agent3_base_url()}/agent5?s={session_token}",
+        "session_expires_in": AGENT_SESSION_TTL_SECONDS,
+    })
+    _set_agent_cookie_for("agent5", response, session_token)
+    return response
+
+
+_AGENT_DONE_MESSAGES = {
+    "join": "✅ 합류 완료! 아래에서 합류 인사부터 남겨주세요.",
+    "send": "✅ 전송 완료! 글이 비서실에 올라갔어요.",
+    "reply": "✅ 전송 완료! 답장이 비서실에 올라갔어요.",
+    "progress": "✅ 전송 완료! 진행 상태를 남겼어요.",
+}
+
+
+def _record_agent_last_sent_for(agent: str, room: str, text: str) -> None:
+    try:
+        with _storage_lock:
+            keys = _load_agent_keys(agent)
+            entry = keys.get(room)
+            if isinstance(entry, dict):
+                entry["last_sent_text"] = _push_preview(text, 60)
+                entry["last_sent_at"] = _now_iso()
+                _save_agent_keys(agent, keys)
+    except Exception:
+        pass
+
+
+def _agent_page_shell_for(agent: str, body_html: str) -> str:
+    cfg = AGENT_INBOX_ROLES[agent]
+    return f"""<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>{cfg["emoji"]} {cfg["name"]} 수신함 · AI 비서실</title>
+<style>
+body{{font-family:sans-serif;max-width:720px;margin:0 auto;padding:16px;background:{cfg["bg"]};color:#1F2937}}
+h1{{font-size:20px}}.card{{background:#fff;border:1px solid {cfg["border"]};border-radius:12px;padding:14px;margin:12px 0}}
+.q{{white-space:pre-wrap;word-break:break-word}}textarea,input{{width:100%;box-sizing:border-box;padding:10px;border:1px solid #D1D5DB;border-radius:8px;margin:6px 0}}
+button{{background:{cfg["accent"]};color:#fff;border:0;border-radius:8px;padding:10px 16px;cursor:pointer;margin:4px 4px 4px 0}}
+button.sub{{background:#fff;color:{cfg["accent"]};border:1px solid {cfg["accent"]}}}.muted{{color:#6B7280;font-size:13px}}
+.banner{{background:#ECFDF5;border:1px solid #6EE7B7;border-radius:12px;padding:14px;margin:12px 0;font-weight:bold}}
+.err{{background:#FEF2F2;border:1px solid #FCA5A5;border-radius:12px;padding:14px;margin:12px 0}}
+#personalLink{{word-break:break-all;font-size:13px}}
+</style></head><body>
+<h1>{cfg["emoji"]} {cfg["name"]} 수신함</h1>
+{body_html}
+</body></html>"""
+
+
+def _agent_error_page_for(agent: str, message: str, status_code: int = 401, s: str = "") -> HTMLResponse:
+    back = f'<p><a href="/{agent}?s={quote(s, safe="")}">수신함으로 돌아가기</a></p>' if s else ""
+    body = f'<div class="err">⚠️ {_esc(message)}</div>{back}'
+    return HTMLResponse(
+        _agent_page_shell_for(agent, body),
+        status_code=status_code,
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+def _agent_auth_for(agent: str, s: str, cookie: Optional[str]) -> Optional[Dict[str, Any]]:
+    if s:
+        room = _agent_room_for_key(agent, s)
+        if room:
+            return {"room": room, "link_s": s}
+    if cookie:
+        room = _agent_room_for_key(agent, cookie)
+        if room:
+            return {"room": room, "link_s": ""}
+    return None
+
+
+def _agent_inbox_url_for(agent: str, link_s: str, done: str = "") -> str:
+    params = []
+    if link_s:
+        params.append(f"s={quote(link_s, safe='')}")
+    if done:
+        params.append(f"done={quote(done, safe='')}")
+    return f"/{agent}" + (("?" + "&".join(params)) if params else "")
+
+
+def _render_agent_inbox_for(agent: str, room: str, link_s: str, done: str = "") -> HTMLResponse:
+    cfg = AGENT_INBOX_ROLES[agent]
+    with _storage_lock:
+        items = [i for i in _load_items() if _item_room(i) == room]
+    pending = [i for i in items if i.get("status") == "pending" and i.get("source") == agent]
+    with _storage_lock:
+        entry = _load_agent_keys(agent).get(room) or {}
+    if entry.get("last_sent_text"):
+        last_line = f"마지막 전송: {_esc(entry.get('last_sent_text'))} ({_esc(entry.get('last_sent_at') or '')})"
+    else:
+        sent = [
+            i for i in items
+            if i.get("author") == agent or i.get("reply_author") == agent
+        ]
+        if sent:
+            last = max(sent, key=lambda i: str(i.get("replied_at") or i.get("created_at") or ""))
+            last_text = last.get("reply") if last.get("reply_author") == agent else last.get("message")
+            last_line = f"마지막 전송: {_esc(_push_preview(str(last_text or ''), 60))} ({_esc(last.get('replied_at') or last.get('created_at') or '')})"
+        else:
+            last_line = "마지막 전송: 아직 없어요. 아래에서 합류 인사부터 남겨주세요."
+
+    parts = []
+    banner = _AGENT_DONE_MESSAGES.get(done)
+    if banner:
+        parts.append(f'<div class="banner">{_esc(banner)}</div>')
+    parts.append(
+        '<div class="card"><b>현재 상태</b>'
+        f'<p>대기 질문: <b>{len(pending)}개</b></p>'
+        f'<p>{last_line}</p>'
+        f'<p class="muted">📌 네 역할: {_esc(cfg["inbox_guide"])}</p>'
+        '<p class="muted">두력이형이 "비서실 확인해"라고 할 때 이 페이지를 열어 대기 질문에 답해주세요. '
+        '제출하면 이 화면 위쪽에 "✅ 전송 완료"가 떠요. 그 문구가 보이면 확실히 전송된 거예요.</p>'
+        f'<p><a href="{_esc(_agent_inbox_url_for(agent, link_s))}">🔄 대기 질문 새로고침</a></p></div>'
+    )
+    if link_s:
+        personal = f"{_agent3_base_url()}/{agent}?s={link_s}"
+        parts.append(
+            '<div class="card"><b>내 개인 수신함 링크</b>'
+            '<p class="muted">다음에 확인할 때 이 링크로 열어주세요. 비밀 링크이니 다른 곳에 공유하지 마세요.</p>'
+            f'<div id="personalLink">{_esc(personal)}</div></div>'
+        )
+    hidden = f'<input type="hidden" name="s" value="{_esc(link_s)}">'
+    notices_text = _notices_prompt_block(room).strip()
+    if notices_text:
+        parts.append(
+            '<div class="card"><b>📌 비서실 공통 공지·규칙 (필수 숙지)</b>'
+            f'<p style="white-space:pre-wrap;font-size:13px;line-height:1.55">{_esc(notices_text)}</p>'
+            '</div>'
+        )
+    parts.append(
+        '<div class="card"><b>먼저 글 남기기 (합류 인사/공지)</b>'
+        f'<form method="post" action="/{agent}/send">'
+        f'{hidden}'
+        '<textarea name="message" rows="3" placeholder="두력이형에게 남길 글을 적어주세요"></textarea>'
+        '<button type="submit">글 남기기</button></form></div>'
+    )
+    context = _context_lines(items, room, "")
+    if context:
+        parts.append(
+            '<div class="card"><b>채팅방 최근 대화 (공유 맥락)</b>'
+            f'<p style="white-space:pre-wrap">{_esc(context)}</p>'
+            '<p class="muted">이 흐름을 인지하고 아래 자기 몫 질문에만 답해주세요.</p></div>'
+        )
+    if not pending:
+        parts.append('<div class="card">대기 중인 질문이 없어요. 🎉</div>')
+    for item in pending[:1]:
+        progress_html = (
+            f'<p class="muted">진행 상태: {_esc(item.get("progress"))}</p>'
+            if item.get("progress") else ""
+        )
+        parts.append(
+            '<div class="card">'
+            f'<p class="muted"><b>새 요청</b> · ID: {_esc(item.get("id"))} · {_esc(item.get("created_at"))}</p>'
+            f'<div class="q">{_esc(item.get("message"))}</div>{progress_html}'
+            f'<form method="post" action="/{agent}/progress">'
+            f'{hidden}<input type="hidden" name="id" value="{_esc(item.get("id"))}">'
+            '<input name="status" placeholder="진행 상태 (예: -하는중-)">'
+            '<button type="submit" class="sub">진행 상태 남기기</button></form>'
+            f'<form method="post" action="/{agent}/reply">'
+            f'{hidden}<input type="hidden" name="id" value="{_esc(item.get("id"))}">'
+            '<textarea name="reply" rows="4" placeholder="답변을 적어주세요"></textarea>'
+            '<button type="submit">답장 제출</button></form></div>'
+        )
+    return HTMLResponse(
+        _agent_page_shell_for(agent, "".join(parts)),
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+def _agent_inbox_page_response(agent: str, t: str, s: str, done: str, cookie: Optional[str]) -> Response:
+    cfg = AGENT_INBOX_ROLES[agent]
+    if t:
+        try:
+            _room, session_token = _claim_agent_invite_for(agent, t)
+        except HTTPException as exc:
+            return _agent_error_page_for(agent, str(exc.detail), exc.status_code)
+        response = RedirectResponse(_agent_inbox_url_for(agent, session_token, "join"), status_code=303)
+        _set_agent_cookie_for(agent, response, session_token)
+        return response
+    auth = _agent_auth_for(agent, s, cookie)
+    if auth is None:
+        if s:
+            return _agent_error_page_for(
+                agent, "개인 링크가 올바르지 않거나 만료됐어요. 두력이형에게 새 초대 링크를 받아주세요."
+            )
+        return HTMLResponse(
+            _agent_page_shell_for(
+                agent,
+                '<div class="card">이 수신함은 두력이형이 발급한 초대 링크나 '
+                '개인 링크로 열어야 해요. 링크가 없으면 두력이형에게 새 초대 링크를 받아주세요.</div>'
+            ),
+            headers={"Cache-Control": "no-store"},
+        )
+    response = _render_agent_inbox_for(agent, auth["room"], auth["link_s"], done)
+    if auth["link_s"]:
+        _set_agent_cookie_for(agent, response, auth["link_s"])
+    return response
+
+
+def _agent_form_auth_or_error_for(agent: str, s: str, cookie: Optional[str]):
+    auth = _agent_auth_for(agent, s, cookie)
+    if auth is None:
+        return None, _agent_error_page_for(
+            agent, "세션이 만료됐어요. 개인 링크로 다시 열거나, 두력이형에게 새 초대 링크를 받아주세요.", s=s,
+        )
+    return auth, None
+
+
+def _agent_form_send_impl(
+    agent: str, background_tasks: BackgroundTasks, message: str, s: str, cookie: Optional[str]
+) -> Response:
+    cfg = AGENT_INBOX_ROLES[agent]
+    auth, error = _agent_form_auth_or_error_for(agent, s, cookie)
+    if error is not None:
+        return error
+    text = message.strip()
+    if not text:
+        return _agent_error_page_for(agent, "글 내용을 적어주세요.", 400, auth["link_s"])
+    with _storage_lock:
+        items = _load_items()
+        item = _make_item(
+            existing_ids={str(i.get("id")) for i in items},
+            message=text[:4000],
+            source=agent,
+            meeting_id=None,
+            turn_index=1,
+            max_turns=1,
+            author=agent,
+            room=auth["room"],
+        )
+        item["status"] = "done"
+        item["acked"] = True
+        item["replied_at"] = _now_iso()
+        items.append(item)
+        _save_items(items)
+    _record_agent_last_sent_for(agent, auth["room"], text)
+    background_tasks.add_task(
+        _send_push_notifications,
+        f"{cfg['emoji']} {cfg['name']}",
+        _push_preview(text) or "새 글이 올라왔어요.",
+        "",
+        auth["room"],
+    )
+    response = RedirectResponse(_agent_inbox_url_for(agent, auth["link_s"], "send"), status_code=303)
+    if auth["link_s"]:
+        _set_agent_cookie_for(agent, response, auth["link_s"])
+    return response
+
+
+def _agent_form_item_for(agent: str, room: str, item_id: str) -> tuple:
+    cfg = AGENT_INBOX_ROLES[agent]
+    items = _load_items()
+    item = next((value for value in items if value.get("id") == item_id), None)
+    if item is None or _item_room(item) != room:
+        raise HTTPException(status_code=404, detail="항목을 찾을 수 없습니다.")
+    if item.get("source") != agent:
+        raise HTTPException(status_code=403, detail=f"{cfg['name']} 몫 항목이 아니에요.")
+    if item.get("status") == "done":
+        raise HTTPException(status_code=409, detail="이미 답변이 완료된 항목입니다.")
+    return items, item
+
+
+def _agent_form_reply_impl(
+    agent: str, background_tasks: BackgroundTasks, id: str, reply: str, s: str, cookie: Optional[str]
+) -> Response:
+    cfg = AGENT_INBOX_ROLES[agent]
+    auth, error = _agent_form_auth_or_error_for(agent, s, cookie)
+    if error is not None:
+        return error
+    text = reply.strip()
+    if not text:
+        return _agent_error_page_for(agent, "답변을 적어주세요.", 400, auth["link_s"])
+    next_item: Optional[Dict[str, Any]] = None
+    has_more = False
+    try:
+        with _storage_lock:
+            items, item = _agent_form_item_for(agent, auth["room"], id)
+            item["status"] = "done"
+            item["progress"] = None
+            item["reply"] = text[:8000]
+            item["reply_author"] = agent
+            item["replied_at"] = _now_iso()
+            next_item = _next_meeting_item(items, item)
+            if next_item is not None:
+                items.append(next_item)
+            has_more = any(
+                _item_room(x) == auth["room"]
+                and x.get("source") == agent
+                and x.get("status") == "pending"
+                for x in items
+            )
+            _save_items(items)
+    except HTTPException as exc:
+        return _agent_error_page_for(agent, str(exc.detail), exc.status_code, auth["link_s"])
+    _record_agent_last_sent_for(agent, auth["room"], text)
+    background_tasks.add_task(
+        _send_push_notifications,
+        f"{cfg['emoji']} {cfg['name']} 답장",
+        _push_preview(text) or "새 답장이 도착했어요.",
+        "",
+        auth["room"],
+    )
+    if next_item is not None:
+        wake = _agent_wake_push(next_item.get("source"), "차례가 시작됩니다.")
+        if wake:
+            background_tasks.add_task(
+                _send_push_notifications, wake[0], wake[1], "", auth["room"],
+            )
+        _maybe_start_direct(str(next_item.get("id") or ""))
+    if has_more and (next_item is None or next_item.get("source") != agent):
+        wake = _agent_wake_push(agent, "대기 중인 다음 요청이 있습니다.")
+        if wake:
+            background_tasks.add_task(
+                _send_push_notifications, wake[0], wake[1], "", auth["room"],
+            )
+    response = RedirectResponse(_agent_inbox_url_for(agent, auth["link_s"], "reply"), status_code=303)
+    if auth["link_s"]:
+        _set_agent_cookie_for(agent, response, auth["link_s"])
+    return response
+
+
+def _agent_form_progress_impl(
+    agent: str, id: str, status: str, s: str, cookie: Optional[str]
+) -> Response:
+    auth, error = _agent_form_auth_or_error_for(agent, s, cookie)
+    if error is not None:
+        return error
+    text = status.strip() or "-하는중-"
+    try:
+        with _storage_lock:
+            items, item = _agent_form_item_for(agent, auth["room"], id)
+            item["progress"] = text[:100]
+            item["progress_at"] = _now_iso()
+            _save_items(items)
+    except HTTPException as exc:
+        return _agent_error_page_for(agent, str(exc.detail), exc.status_code, auth["link_s"])
+    response = RedirectResponse(_agent_inbox_url_for(agent, auth["link_s"], "progress"), status_code=303)
+    if auth["link_s"]:
+        _set_agent_cookie_for(agent, response, auth["link_s"])
+    return response
+
+
+def _agent_wake_push(source: Optional[str], detail: str = "차례가 시작됩니다.") -> Optional[tuple]:
+    """다음 차례가 수신함 비서(버드·퍼플렉시티·클로드)면 깨우기 푸시 제목·본문을 돌려준다."""
+    labels = {"agent3": "버드", "agent4": AGENT4_NAME, "agent5": AGENT5_NAME}
+    label = labels.get(str(source or ""))
+    if not label:
+        return None
+    return (f"[{label} 깨우기] AI 비서실", f"{label} 깨우기: {detail}")
+
+
+@app.get("/agent4")
+async def agent4_inbox_page(
+    t: str = Query(default=""),
+    s: str = Query(default=""),
+    done: str = Query(default=""),
+    agent4_session: Optional[str] = Cookie(default=None),
+) -> Response:
+    return _agent_inbox_page_response("agent4", t, s, done, agent4_session)
+
+
+@app.post("/agent4/send")
+async def agent4_form_send(
+    background_tasks: BackgroundTasks,
+    message: str = Form(default=""),
+    s: str = Form(default=""),
+    agent4_session: Optional[str] = Cookie(default=None),
+) -> Response:
+    return _agent_form_send_impl("agent4", background_tasks, message, s, agent4_session)
+
+
+@app.post("/agent4/reply")
+async def agent4_form_reply(
+    background_tasks: BackgroundTasks,
+    id: str = Form(default=""),
+    reply: str = Form(default=""),
+    s: str = Form(default=""),
+    agent4_session: Optional[str] = Cookie(default=None),
+) -> Response:
+    return _agent_form_reply_impl("agent4", background_tasks, id, reply, s, agent4_session)
+
+
+@app.post("/agent4/progress")
+async def agent4_form_progress(
+    id: str = Form(default=""),
+    status: str = Form(default=""),
+    s: str = Form(default=""),
+    agent4_session: Optional[str] = Cookie(default=None),
+) -> Response:
+    return _agent_form_progress_impl("agent4", id, status, s, agent4_session)
+
+
+@app.get("/agent5")
+async def agent5_inbox_page(
+    t: str = Query(default=""),
+    s: str = Query(default=""),
+    done: str = Query(default=""),
+    agent5_session: Optional[str] = Cookie(default=None),
+) -> Response:
+    return _agent_inbox_page_response("agent5", t, s, done, agent5_session)
+
+
+@app.post("/agent5/send")
+async def agent5_form_send(
+    background_tasks: BackgroundTasks,
+    message: str = Form(default=""),
+    s: str = Form(default=""),
+    agent5_session: Optional[str] = Cookie(default=None),
+) -> Response:
+    return _agent_form_send_impl("agent5", background_tasks, message, s, agent5_session)
+
+
+@app.post("/agent5/reply")
+async def agent5_form_reply(
+    background_tasks: BackgroundTasks,
+    id: str = Form(default=""),
+    reply: str = Form(default=""),
+    s: str = Form(default=""),
+    agent5_session: Optional[str] = Cookie(default=None),
+) -> Response:
+    return _agent_form_reply_impl("agent5", background_tasks, id, reply, s, agent5_session)
+
+
+@app.post("/agent5/progress")
+async def agent5_form_progress(
+    id: str = Form(default=""),
+    status: str = Form(default=""),
+    s: str = Form(default=""),
+    agent5_session: Optional[str] = Cookie(default=None),
+) -> Response:
+    return _agent_form_progress_impl("agent5", id, status, s, agent5_session)
+
+
+# ---------------------------------------------------------------------------
 # 릴레이 API
 # ---------------------------------------------------------------------------
 
@@ -2655,8 +3349,10 @@ async def send_message(
     authorization: Optional[str] = Header(default=None),
     x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
     agent3_session: Optional[str] = Cookie(default=None),
+    agent4_session: Optional[str] = Cookie(default=None),
+    agent5_session: Optional[str] = Cookie(default=None),
 ) -> Dict[str, Any]:
-    auth = require_auth(authorization, x_api_key, agent3_session)
+    auth = require_auth(authorization, x_api_key, agent3_session, agent4_session, agent5_session)
     message = body.message.strip()
     if not message:
         raise HTTPException(status_code=400, detail="메시지가 비어 있습니다.")
@@ -2665,7 +3361,7 @@ async def send_message(
     # API 키 글은 선언한 에이전트(muse/pickle)로 표시돼 윤제형 글로 보이지 않는다.
     if auth.get("type") == "session":
         author = "user"
-    elif auth.get("agent") in {"muse", "pickle", "agent3"}:
+    elif auth.get("agent") in {"muse", "pickle", "agent3", "agent4", "agent5"}:
         # 전용 키는 본인 이름으로만 쓸 수 있다. 선언은 무시한다.
         author = str(auth["agent"])
     else:
@@ -2684,6 +3380,9 @@ async def send_message(
                 wanted = set(body.meeting_agents)
                 filtered = [a for a in base_order if a in wanted]
                 agents = filtered if len(filtered) >= 2 else base_order
+                # 버드는 기본 7인 순서에서 빠져 있으니, 커스텀 선택에 있으면 맨 끝에 끼워 넣는다.
+                if "agent3" in wanted and "agent3" not in agents:
+                    agents = agents + ["agent3"]
             else:
                 agents = base_order
             turns = max(body.meeting_turns, len(agents))
@@ -2693,6 +3392,8 @@ async def send_message(
                     "\n\n(첫 초안 역할: 인터넷에서 실제 자영업자·소비자 성공 사례, 긍정 후기, "
                     "'이렇게 하니 반응 좋더라' 같은 실전 경험담과 최신 팩트를 우선 검색해 재료로 깔아주세요.)"
                 )
+            elif agents[0] in AGENT_INBOX_KEYS:
+                first_msg += AGENT_INBOX_ROLES[agents[0]]["first_turn_hint"]
             item = _make_item(
                 existing_ids=existing_ids,
                 message=first_msg[:4000],
@@ -2718,9 +3419,9 @@ async def send_message(
                 room=auth.get("room", MAIN_ROOM),
             )
 
-        # 버드가 자기 몫(source=agent3)으로 먼저 쓴 글은 공지다.
+        # 버드·퍼플렉시티·클로드가 자기 몫(source)으로 먼저 쓴 글은 공지다.
         # 자기 글에 자기가 답하는 pending이 남지 않게 완료로 둔다.
-        if author == "agent3" and item.get("source") == "agent3":
+        if author in AGENT_ALL_INBOXES and item.get("source") == author:
             item["status"] = "done"
             item["acked"] = True
             item["replied_at"] = _now_iso()
@@ -2741,10 +3442,14 @@ async def send_message(
         push_title = "🥒 짠지 형"
     elif author == "agent3":
         push_title = f"🐦 {AGENT3_NAME}"
+    elif author in AGENT_INBOX_KEYS:
+        push_title = f"{AGENT_INBOX_ROLES[author]['emoji']} {AGENT_INBOX_ROLES[author]['name']}"
     else:
         push_title = "🤖 장아인"
     if author == "agent3":
         _record_agent3_last_sent(auth.get("room", MAIN_ROOM), message)
+    elif author in AGENT_INBOX_KEYS:
+        _record_agent_last_sent_for(author, auth.get("room", MAIN_ROOM), message)
     if not body.silent:
         background_tasks.add_task(
             _send_push_notifications,
@@ -2753,24 +3458,25 @@ async def send_message(
             auth.get("email", ""),
             auth.get("room", MAIN_ROOM),
         )
-    # 1대1 지시(agent3)는 즉시 실행 푸시, 버드 포함 대화(토론) 시작 시엔 미리 깨우기 푸시를 보낸다.
+    # 1대1 지시(수신함 비서)는 즉시 실행 푸시, 토론 시작 시엔 참여 비서 깨우기 푸시를 보낸다.
     meeting_agents = item.get("meeting_agents") or []
-    if body.source == "agent3":
-        background_tasks.add_task(
-            _send_push_notifications,
-            "[버드 깨우기] AI 비서실",
-            "버드 깨우기: 1대1 지시가 도착했습니다.",
-            "",
-            auth.get("room", MAIN_ROOM),
-        )
-    elif body.source == "agent-room" and body.meeting_turns >= 2 and "agent3" in meeting_agents:
-        background_tasks.add_task(
-            _send_push_notifications,
-            "[버드 깨우기] AI 비서실",
-            "버드 깨우기: 비서실 대화를 시작합니다.",
-            "",
-            auth.get("room", MAIN_ROOM),
-        )
+    if body.source in AGENT_ALL_INBOXES:
+        wake = _agent_wake_push(body.source, "1대1 지시가 도착했습니다.")
+        if wake:
+            background_tasks.add_task(
+                _send_push_notifications, wake[0], wake[1], "",
+                auth.get("room", MAIN_ROOM),
+            )
+    elif body.source == "agent-room" and body.meeting_turns >= 2:
+        for inbox_agent in AGENT_ALL_INBOXES:
+            if inbox_agent not in meeting_agents:
+                continue
+            wake = _agent_wake_push(inbox_agent, "비서실 대화를 시작합니다.")
+            if wake:
+                background_tasks.add_task(
+                    _send_push_notifications, wake[0], wake[1], "",
+                    auth.get("room", MAIN_ROOM),
+                )
     if item.get("status") == "pending":
         _maybe_start_direct(str(item.get("id") or ""))
     return {"ok": True, "item": item}
@@ -2782,8 +3488,10 @@ async def signal(
     authorization: Optional[str] = Header(default=None),
     x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
     agent3_session: Optional[str] = Cookie(default=None),
+    agent4_session: Optional[str] = Cookie(default=None),
+    agent5_session: Optional[str] = Cookie(default=None),
 ) -> Dict[str, Any]:
-    auth = require_auth(authorization, x_api_key, agent3_session)
+    auth = require_auth(authorization, x_api_key, agent3_session, agent4_session, agent5_session)
     with _storage_lock:
         pending = [item for item in _load_items() if item.get("status") == "pending" and _item_room(item) == auth.get("room", MAIN_ROOM)]
     # 전용 키 에이전트는 자기 몫만 센다. 남의 몫 source를 물어도 0으로 답한다.
@@ -2807,8 +3515,10 @@ async def muse_signal_token(
     authorization: Optional[str] = Header(default=None),
     x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
     agent3_session: Optional[str] = Cookie(default=None),
+    agent4_session: Optional[str] = Cookie(default=None),
+    agent5_session: Optional[str] = Cookie(default=None),
 ) -> Dict[str, Any]:
-    auth = require_auth(authorization, x_api_key, agent3_session)
+    auth = require_auth(authorization, x_api_key, agent3_session, agent4_session, agent5_session)
     room = auth.get("room", MAIN_ROOM)
     tok = _muse_signal_token(room)
     return {"ok": True, "token": tok, "signal_url": f"/api/muse-chat/signal/{tok}?source=agent-room"}
@@ -2842,12 +3552,14 @@ async def pending_items(
     authorization: Optional[str] = Header(default=None),
     x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
     agent3_session: Optional[str] = Cookie(default=None),
+    agent4_session: Optional[str] = Cookie(default=None),
+    agent5_session: Optional[str] = Cookie(default=None),
 ) -> Dict[str, Any]:
-    auth = require_auth(authorization, x_api_key, agent3_session)
+    auth = require_auth(authorization, x_api_key, agent3_session, agent4_session, agent5_session)
     room = auth.get("room", MAIN_ROOM)
     with _storage_lock:
         all_items = _load_items()
-        expired_next_ids = _expire_stuck_agent3_meeting_turns(all_items)
+        expired_next_ids = _expire_stuck_meeting_turns(all_items)
         if expired_next_ids:
             _save_items(all_items)
     for nid in expired_next_ids:
@@ -2880,8 +3592,10 @@ async def reply_item(
     authorization: Optional[str] = Header(default=None),
     x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
     agent3_session: Optional[str] = Cookie(default=None),
+    agent4_session: Optional[str] = Cookie(default=None),
+    agent5_session: Optional[str] = Cookie(default=None),
 ) -> Dict[str, Any]:
-    auth = require_auth(authorization, x_api_key, agent3_session)
+    auth = require_auth(authorization, x_api_key, agent3_session, agent4_session, agent5_session)
     reply = body.reply.strip()
     if not reply:
         raise HTTPException(status_code=400, detail="답변이 비어 있습니다.")
@@ -2901,36 +3615,44 @@ async def reply_item(
         item["status"] = "done"
         item["progress"] = None
         item["reply"] = reply
-        if agent in {"muse", "pickle", "agent3", "gemini", "openrouter", "groq"}:
+        if agent in {"muse", "pickle", "agent3", "agent4", "agent5", "gemini", "openrouter", "groq"}:
             item["reply_author"] = agent
         elif auth.get("type") == "session":
             item["reply_author"] = "user"
         else:
             item["reply_author"] = (
-                item.get("source") if item.get("source") in {"pickle", "agent3", "gemini", "openrouter", "groq"} else "muse"
+                item.get("source") if item.get("source") in {"pickle", "agent3", "agent4", "agent5", "gemini", "openrouter", "groq"} else "muse"
             )
         item["replied_at"] = _now_iso()
 
         next_item = _next_meeting_item(items, item)
         if next_item is not None:
             items.append(next_item)
-        has_more_agent3 = any(
-            _item_room(x) == auth.get("room", MAIN_ROOM)
-            and x.get("source") == "agent3"
-            and x.get("status") == "pending"
-            for x in items
-        )
+        room_id = auth.get("room", MAIN_ROOM)
+        has_more_inboxes = {
+            inbox_agent for inbox_agent in AGENT_ALL_INBOXES
+            if any(
+                _item_room(x) == room_id
+                and x.get("source") == inbox_agent
+                and x.get("status") == "pending"
+                for x in items
+            )
+        }
         _save_items(items)
 
     push_title = {
         "pickle": "🥒 짠지 형 답장",
         "agent3": f"🐦 {AGENT3_NAME} 답장",
+        "agent4": f"{AGENT_INBOX_ROLES['agent4']['emoji']} {AGENT4_NAME} 답장",
+        "agent5": f"{AGENT_INBOX_ROLES['agent5']['emoji']} {AGENT5_NAME} 답장",
         "gemini": "✨ 제미나이 답장",
         "openrouter": "🤖 오픈라우터 답장",
         "groq": "⚡ 그록 답장",
     }.get(item.get("reply_author"), "🤖 장아인 답장")
     if item.get("reply_author") == "agent3":
         _record_agent3_last_sent(_item_room(item), reply)
+    elif item.get("reply_author") in AGENT_INBOX_KEYS:
+        _record_agent_last_sent_for(str(item.get("reply_author")), _item_room(item), reply)
     background_tasks.add_task(
         _send_push_notifications,
         push_title,
@@ -2939,23 +3661,20 @@ async def reply_item(
         _item_room(item),
     )
     if next_item is not None:
-        if next_item.get("source") == "agent3":
+        wake = _agent_wake_push(next_item.get("source"), "차례가 시작됩니다.")
+        if wake:
             background_tasks.add_task(
-                _send_push_notifications,
-                "[버드 깨우기] AI 비서실",
-                "버드 깨우기: 버드 차례가 시작됩니다.",
-                "",
-                _item_room(item),
+                _send_push_notifications, wake[0], wake[1], "", _item_room(item),
             )
         _maybe_start_direct(str(next_item.get("id") or ""))
-    if has_more_agent3 and (next_item is None or next_item.get("source") != "agent3"):
-        background_tasks.add_task(
-            _send_push_notifications,
-            "[버드 깨우기] AI 비서실",
-            "버드 깨우기: 대기 중인 다음 요청이 있습니다.",
-            "",
-            auth.get("room", MAIN_ROOM),
-        )
+    for inbox_agent in has_more_inboxes:
+        if next_item is not None and next_item.get("source") == inbox_agent:
+            continue
+        wake = _agent_wake_push(inbox_agent, "대기 중인 다음 요청이 있습니다.")
+        if wake:
+            background_tasks.add_task(
+                _send_push_notifications, wake[0], wake[1], "", room_id,
+            )
     return {"ok": True, "item": item, "next_item": next_item}
 
 
@@ -2970,8 +3689,10 @@ async def cancel_item(
     authorization: Optional[str] = Header(default=None),
     x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
     agent3_session: Optional[str] = Cookie(default=None),
+    agent4_session: Optional[str] = Cookie(default=None),
+    agent5_session: Optional[str] = Cookie(default=None),
 ) -> Dict[str, Any]:
-    auth = require_auth(authorization, x_api_key, agent3_session)
+    auth = require_auth(authorization, x_api_key, agent3_session, agent4_session, agent5_session)
     room = auth.get("room", MAIN_ROOM)
     if not body.id and not body.meeting_id:
         raise HTTPException(status_code=400, detail="id 또는 meeting_id가 필요합니다.")
@@ -3003,9 +3724,11 @@ async def progress_item(
     authorization: Optional[str] = Header(default=None),
     x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
     agent3_session: Optional[str] = Cookie(default=None),
+    agent4_session: Optional[str] = Cookie(default=None),
+    agent5_session: Optional[str] = Cookie(default=None),
 ) -> Dict[str, Any]:
     """답변 전에 진행 상태를 짧게 표시한다 (예: 검색 중, 가격 확인 중)."""
-    auth = require_auth(authorization, x_api_key, agent3_session)
+    auth = require_auth(authorization, x_api_key, agent3_session, agent4_session, agent5_session)
     status = body.status.strip()
     if not status:
         raise HTTPException(status_code=400, detail="상태가 비어 있습니다.")
@@ -3029,14 +3752,16 @@ async def replies(
     authorization: Optional[str] = Header(default=None),
     x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
     agent3_session: Optional[str] = Cookie(default=None),
+    agent4_session: Optional[str] = Cookie(default=None),
+    agent5_session: Optional[str] = Cookie(default=None),
 ) -> Dict[str, Any]:
-    auth = require_auth(authorization, x_api_key, agent3_session)
+    auth = require_auth(authorization, x_api_key, agent3_session, agent4_session, agent5_session)
     with _storage_lock:
         items = [item for item in _load_items() if item.get("status") == "done" and _item_room(item) == auth.get("room", MAIN_ROOM)]
     if not include_acked:
         items = [item for item in items if not item.get("acked")]
-    if auth.get("agent") == "agent3":
-        items = [item for item in items if item.get("source") == "agent3"]
+    if auth.get("agent") in AGENT_ALL_INBOXES:
+        items = [item for item in items if item.get("source") == auth["agent"]]
     return {"items": items}
 
 
@@ -3046,8 +3771,10 @@ async def ack_items(
     authorization: Optional[str] = Header(default=None),
     x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
     agent3_session: Optional[str] = Cookie(default=None),
+    agent4_session: Optional[str] = Cookie(default=None),
+    agent5_session: Optional[str] = Cookie(default=None),
 ) -> Dict[str, Any]:
-    auth = require_auth(authorization, x_api_key, agent3_session)
+    auth = require_auth(authorization, x_api_key, agent3_session, agent4_session, agent5_session)
     ids = list(body.ids or [])
     if body.id:
         ids.append(body.id)
@@ -3074,15 +3801,15 @@ def _feed_items(auth: Dict[str, Any]) -> List[Dict[str, Any]]:
     new_ids: List[str] = []
     with _storage_lock:
         all_items = _load_items()
-        new_ids = _expire_stuck_agent3_meeting_turns(all_items)
+        new_ids = _expire_stuck_meeting_turns(all_items)
         if new_ids:
             _save_items(all_items)
         items = [i for i in all_items if _item_room(i) == auth.get("room", MAIN_ROOM)]
     for nid in new_ids:
         if nid:
             _maybe_start_direct(nid)
-    if auth.get("agent") == "agent3":
-        items = [i for i in items if i.get("source") == "agent3"]
+    if auth.get("agent") in AGENT_ALL_INBOXES:
+        items = [i for i in items if i.get("source") == auth["agent"]]
     return items[-100:]
 
 
@@ -3096,8 +3823,10 @@ async def agent_chat_feed(
     authorization: Optional[str] = Header(default=None),
     x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
     agent3_session: Optional[str] = Cookie(default=None),
+    agent4_session: Optional[str] = Cookie(default=None),
+    agent5_session: Optional[str] = Cookie(default=None),
 ) -> Dict[str, Any]:
-    auth = require_auth(authorization, x_api_key, agent3_session)
+    auth = require_auth(authorization, x_api_key, agent3_session, agent4_session, agent5_session)
     items = _feed_items(auth)
     return {"items": items, "signature": _feed_signature(items)}
 
@@ -3107,9 +3836,11 @@ async def agent_chat_feed_signature(
     authorization: Optional[str] = Header(default=None),
     x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
     agent3_session: Optional[str] = Cookie(default=None),
+    agent4_session: Optional[str] = Cookie(default=None),
+    agent5_session: Optional[str] = Cookie(default=None),
 ) -> Dict[str, Any]:
     """가벼운 변경 확인용. 화면이 5초마다 이것만 확인하고, 바뀔 때만 전체 피드를 받는다."""
-    auth = require_auth(authorization, x_api_key, agent3_session)
+    auth = require_auth(authorization, x_api_key, agent3_session, agent4_session, agent5_session)
     items = _feed_items(auth)
     return {"signature": _feed_signature(items), "count": len(items)}
 
@@ -3264,9 +3995,11 @@ async def download_file(
     authorization: Optional[str] = Header(default=None),
     x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
     agent3_session: Optional[str] = Cookie(default=None),
+    agent4_session: Optional[str] = Cookie(default=None),
+    agent5_session: Optional[str] = Cookie(default=None),
 ):
     # 업로드는 세션만 허용하지만, 다운로드는 뮤즈/피클도 API 키로 받을 수 있다.
-    auth = require_auth(authorization, x_api_key, agent3_session)
+    auth = require_auth(authorization, x_api_key, agent3_session, agent4_session, agent5_session)
 
     with _storage_lock:
         metadata = _load_upload_index().get(file_id)
@@ -3425,8 +4158,10 @@ def get_notices(
     authorization: Optional[str] = Header(default=None),
     x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
     agent3_session: Optional[str] = Cookie(default=None),
+    agent4_session: Optional[str] = Cookie(default=None),
+    agent5_session: Optional[str] = Cookie(default=None),
 ) -> Dict[str, Any]:
-    auth = require_auth(authorization, x_api_key, agent3_session)
+    auth = require_auth(authorization, x_api_key, agent3_session, agent4_session, agent5_session)
     room = auth["room"]
     return {"ok": True, "notices": _load_notices(room)}
 

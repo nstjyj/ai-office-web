@@ -183,16 +183,18 @@ def test_automatic_meeting_alternates_for_four_turns(client):
     )
     assert response.status_code == 200
     current = response.json()["item"]
-    assert current["source"] == "agent-room"
-    assert current["meeting_agents"] == ["agent-room", "pickle", "agent3", "groq"]
+    expected_agents = ["agent4", "gemini", "groq", "openrouter", "agent5", "agent-room", "pickle"]
+    assert current["source"] == "agent4"
+    assert current["meeting_agents"] == expected_agents
     assert current["turn_index"] == 1
-    assert current["max_turns"] == 4
-    assert current["message"] == "[자동 회의 1/4] 신제품 가격을 정하자"
+    # 회의 턴 수는 요청값과 참여 비서 수 중 큰 값(기본 7인)
+    assert current["max_turns"] == 7
+    assert current["message"].startswith("[자동 회의 1/7] 신제품 가격을 정하자")
+    assert "실시간 웹 검색" in current["message"]
     meeting_id = current["meeting_id"]
     assert meeting_id
 
-    expected_sources = ["pickle", "agent3", "groq"]
-    for turn in range(1, 5):
+    for turn in range(1, 8):
         pending = client.get(
             "/api/muse-chat/pending",
             headers=API_HEADERS,
@@ -207,12 +209,12 @@ def test_automatic_meeting_alternates_for_four_turns(client):
         )
         assert reply.status_code == 200
         next_item = reply.json()["next_item"]
-        if turn < 4:
+        if turn < 7:
             assert next_item["meeting_id"] == meeting_id
             assert next_item["turn_index"] == turn + 1
-            assert next_item["source"] == expected_sources[turn - 1]
+            assert next_item["source"] == expected_agents[turn]
             assert next_item["message"].startswith(
-                f"[자동 회의 {turn + 1}/4] 신제품 가격을 정하자"
+                f"[자동 회의 {turn + 1}/7] 신제품 가격을 정하자"
             )
             assert f"{turn}턴 의견입니다." in next_item["message"]
             current = next_item
@@ -220,14 +222,9 @@ def test_automatic_meeting_alternates_for_four_turns(client):
             assert next_item is None
 
     feed = client.get("/api/agent-chat/feed", headers=API_HEADERS).json()["items"]
-    assert len(feed) == 4
-    assert [item["turn_index"] for item in feed] == [1, 2, 3, 4]
-    assert [item["source"] for item in feed] == [
-        "agent-room",
-        "pickle",
-        "agent3",
-        "groq",
-    ]
+    assert len(feed) == 7
+    assert [item["turn_index"] for item in feed] == [1, 2, 3, 4, 5, 6, 7]
+    assert [item["source"] for item in feed] == expected_agents
     assert all(item["status"] == "done" for item in feed)
 
 
@@ -1007,6 +1004,537 @@ def test_agent3_form_cookie_only_and_isolation(client, monkeypatch):
         "/agent3/send", data={"message": "x", "s": main_session}
     ).status_code == 401
     assert client.get("/agent3", params={"s": main_session}).status_code == 401
+
+
+INBOX_AGENTS = [
+    ("agent4", "퍼플렉시티", "🔎", "실시간 웹 검색"),
+    ("agent5", "클로드", "🧠", "별도 웹 검색"),
+]
+
+
+def _issue_inbox(client, agent, email="owner@example.com"):
+    response = client.post(f"/api/{agent}/invite", headers=session_headers(email))
+    assert response.status_code == 200
+    return response.json()
+
+
+def _claim_inbox(client, agent, issued):
+    token = issued["invite_url"].split("?t=", 1)[1]
+    response = client.post(f"/api/{agent}/claim", json={"token": token})
+    assert response.status_code == 200
+    return response.json()
+
+
+@pytest.mark.parametrize("agent,name,emoji,role_phrase", INBOX_AGENTS)
+def test_inbox_agent_invite_requires_login_session(client, monkeypatch, agent, name, emoji, role_phrase):
+    assert client.post(f"/api/{agent}/invite").status_code == 401
+    assert client.post(f"/api/{agent}/invite", headers=API_HEADERS).status_code == 401
+    monkeypatch.setenv("RELAY_MUSE_KEY", "test-muse-key")
+    monkeypatch.setenv("RELAY_PICKLE_KEY", "test-pickle-key")
+    assert client.post(
+        f"/api/{agent}/invite", headers={"X-API-Key": "test-muse-key"}
+    ).status_code == 401
+    assert client.post(
+        f"/api/{agent}/invite", headers={"Authorization": "Bearer test-pickle-key"}
+    ).status_code == 401
+    assert client.get(f"/api/{agent}/status").status_code == 401
+    assert client.post(
+        f"/api/{agent}/invite", headers=session_headers("stranger@example.com")
+    ).status_code == 403
+
+
+@pytest.mark.parametrize("agent,name,emoji,role_phrase", INBOX_AGENTS)
+def test_inbox_agent_invite_flow(client, agent, name, emoji, role_phrase):
+    status = client.get(f"/api/{agent}/status", headers=session_headers()).json()
+    assert status["invited"] is False and status["name"] == name
+
+    issued = _issue_inbox(client, agent)
+    assert issued["agent"] == agent and issued["room"] == "main"
+    assert issued["name"] == name
+    assert "api_key" not in issued
+    invite_url = issued["invite_url"]
+    assert invite_url.startswith(f"https://ai-office-relay-rwd9.onrender.com/{agent}?t=")
+    invite_token = invite_url.split("?t=", 1)[1]
+    invite_text = issued["invite_text"]
+    assert invite_url in invite_text and name in invite_text
+    assert "두력이형" in invite_text and role_phrase in invite_text
+    assert "장슈타인" in invite_text and "짠지형" in invite_text
+    assert "초대 링크가" not in invite_text  # 안내문에는 토큰 외 비밀 없음
+
+    stored_text = main._agent_keys_path(agent).read_text(encoding="utf-8")
+    assert invite_token not in stored_text
+    assert main._hash_api_key(invite_token) in stored_text
+    status = client.get(f"/api/{agent}/status", headers=session_headers()).json()
+    assert status["invited"] is True and status["claimed"] is False
+    assert invite_token not in str(status) and main._hash_api_key(invite_token) not in str(status)
+
+    # 초대 토큰 자체로는 API 인증이 안 된다.
+    assert client.get(
+        "/api/muse-chat/pending", headers={"X-API-Key": invite_token}
+    ).status_code == 401
+
+    # 수신함 페이지는 인증 없이 열리지만 질문/비밀은 담기지 않는다.
+    page = client.get(f"/{agent}")
+    assert page.status_code == 200 and f"{name} 수신함" in page.text
+
+    claimed = _claim_inbox(client, agent, issued)
+    session_token = claimed["session_token"]
+    assert claimed["inbox_url"].endswith(f"/{agent}?s={session_token}")
+    assert claimed["session_expires_in"] == main.AGENT_SESSION_TTL_SECONDS == 10 * 365 * 24 * 60 * 60
+    # 일회용: 두 번째 사용 불가
+    assert client.post("/api/{}/claim".format(agent), json={"token": invite_token}).status_code == 401
+    stored_text = main._agent_keys_path(agent).read_text(encoding="utf-8")
+    assert session_token not in stored_text and invite_token not in stored_text
+    assert main._hash_api_key(session_token) in stored_text
+    status = client.get(f"/api/{agent}/status", headers=session_headers()).json()
+    assert status["claimed"] is True
+
+    agent_headers = {"X-API-Key": session_token}
+    item = client.post(
+        "/api/muse-chat/send",
+        headers=session_headers(),
+        json={"message": f"{name}, 자기소개해줘", "source": agent},
+    ).json()["item"]
+    assert item["source"] == agent and item["author"] == "user"
+
+    signal = client.get(
+        "/api/muse-chat/signal", headers=agent_headers, params={"source": agent}
+    ).json()
+    assert signal == {"has_pending": True, "count": 1, "sources": [agent]}
+    pending = client.get(
+        "/api/muse-chat/pending", headers=agent_headers, params={"source": agent}
+    ).json()["items"]
+    assert [value["id"] for value in pending] == [item["id"]]
+
+    progress = client.post(
+        "/api/muse-chat/progress",
+        headers=agent_headers,
+        json={"id": item["id"], "status": "-하는중-"},
+    )
+    assert progress.status_code == 200
+
+    replied = client.post(
+        "/api/muse-chat/reply",
+        headers=agent_headers,
+        json={"id": item["id"], "reply": f"안녕 두력이형, {name}야."},
+    ).json()["item"]
+    assert replied["status"] == "done" and replied["reply_author"] == agent
+
+    # 먼저 쓴 글은 author가 자기로 고정되고(선언 무시), 공지로 완료 처리된다.
+    announced = client.post(
+        "/api/muse-chat/send",
+        headers=agent_headers,
+        json={"message": "합류했어", "source": agent, "author": "muse"},
+    ).json()["item"]
+    assert announced["author"] == agent
+    assert announced["status"] == "done" and announced["acked"] is True
+    assert client.get("/api/muse-chat/signal", headers=agent_headers).json()["count"] == 0
+
+
+@pytest.mark.parametrize("agent,name,emoji,role_phrase", INBOX_AGENTS)
+def test_inbox_agent_invite_expired(client, agent, name, emoji, role_phrase):
+    issued = _issue_inbox(client, agent)
+    token = issued["invite_url"].split("?t=", 1)[1]
+    keys = main._load_agent_keys(agent)
+    keys["main"]["invite_expires_at"] = 1
+    main._save_agent_keys(agent, keys)
+    assert client.post(f"/api/{agent}/claim", json={"token": token}).status_code == 410
+    assert client.post(f"/api/{agent}/claim", json={"token": "wrong"}).status_code == 401
+
+
+@pytest.mark.parametrize("agent,name,emoji,role_phrase", INBOX_AGENTS)
+def test_inbox_agent_cookie_session(client, agent, name, emoji, role_phrase):
+    issued = _issue_inbox(client, agent)
+    token = issued["invite_url"].split("?t=", 1)[1]
+    response = client.post(f"/api/{agent}/claim", json={"token": token})
+    assert response.status_code == 200
+    assert f"{agent}_session=" in response.headers.get("set-cookie", "")
+    assert "httponly" in response.headers.get("set-cookie", "").lower()
+    session_token = response.json()["session_token"]
+    client.cookies.set(f"{agent}_session", session_token)
+    try:
+        assert client.get("/api/muse-chat/pending", params={"source": agent}).status_code == 200
+    finally:
+        client.cookies.clear()
+    assert client.get("/api/muse-chat/pending", params={"source": agent}).status_code == 401
+
+
+@pytest.mark.parametrize("agent,name,emoji,role_phrase", INBOX_AGENTS)
+def test_inbox_agent_reissue_invalidates_everything(client, agent, name, emoji, role_phrase):
+    first = _issue_inbox(client, agent)
+    first_session = _claim_inbox(client, agent, first)["session_token"]
+    assert client.get(
+        "/api/muse-chat/signal", headers={"X-API-Key": first_session}
+    ).status_code == 200
+    second = _issue_inbox(client, agent)
+    assert second["invite_url"] != first["invite_url"]
+    assert client.get(
+        "/api/muse-chat/signal", headers={"X-API-Key": first_session}
+    ).status_code == 401
+    assert client.post(
+        f"/api/{agent}/claim", json={"token": first["invite_url"].split("?t=", 1)[1]}
+    ).status_code == 401
+    second_session = _claim_inbox(client, agent, second)["session_token"]
+    assert client.get(
+        "/api/muse-chat/signal", headers={"X-API-Key": second_session}
+    ).status_code == 200
+    assert client.post(
+        f"/api/{agent}/invite", headers={"X-API-Key": second_session}
+    ).status_code == 401
+
+
+def test_inbox_agents_cannot_touch_others_and_vice_versa(client, monkeypatch):
+    monkeypatch.setenv("RELAY_MUSE_KEY", "test-muse-key")
+    monkeypatch.setenv("RELAY_PICKLE_KEY", "test-pickle-key")
+    muse_headers = {"X-API-Key": "test-muse-key"}
+    pickle_headers = {"X-API-Key": "test-pickle-key"}
+    agent4_headers = {"X-API-Key": _claim_inbox(client, "agent4", _issue_inbox(client, "agent4"))["session_token"]}
+    agent5_headers = {"X-API-Key": _claim_inbox(client, "agent5", _issue_inbox(client, "agent5"))["session_token"]}
+
+    items = {}
+    for source in ("web", "agent-room", "pickle", "agent4", "agent5"):
+        items[source] = client.post(
+            "/api/muse-chat/send",
+            headers=session_headers(),
+            json={"message": f"{source} 몫", "source": source},
+        ).json()["item"]
+
+    for agent, agent_headers in (("agent4", agent4_headers), ("agent5", agent5_headers)):
+        assert client.get(
+            "/api/muse-chat/signal", headers=agent_headers
+        ).json() == {"has_pending": True, "count": 1, "sources": [agent]}
+        assert client.get(
+            "/api/muse-chat/pending", headers=agent_headers, params={"source": "web"}
+        ).json()["items"] == []
+        for other in ("web", "agent-room", "pickle", "agent4", "agent5"):
+            if other == agent:
+                continue
+            assert client.post(
+                "/api/muse-chat/reply",
+                headers=agent_headers,
+                json={"id": items[other]["id"], "reply": "끼어들기"},
+            ).status_code == 403
+            assert client.post(
+                "/api/muse-chat/progress",
+                headers=agent_headers,
+                json={"id": items[other]["id"], "status": "-하는중-"},
+            ).status_code == 403
+        feed_sources = {i["source"] for i in client.get("/api/agent-chat/feed", headers=agent_headers).json()["items"]}
+        assert feed_sources == {agent}
+
+    for headers in (muse_headers, pickle_headers):
+        for agent in ("agent4", "agent5"):
+            assert client.post(
+                "/api/muse-chat/reply",
+                headers=headers,
+                json={"id": items[agent]["id"], "reply": "끼어들기"},
+            ).status_code == 403
+            assert client.get(
+                "/api/muse-chat/pending", headers=headers, params={"source": agent}
+            ).json()["items"] == []
+    assert client.get("/api/muse-chat/signal", headers=muse_headers).json()["count"] == 2
+    assert client.get("/api/muse-chat/signal", headers=pickle_headers).json()["count"] == 1
+
+    assert client.post(
+        "/api/muse-chat/reply",
+        headers=agent4_headers,
+        json={"id": items["agent4"]["id"], "reply": "퍼플렉시티 답장"},
+    ).status_code == 200
+    assert client.post(
+        "/api/muse-chat/reply",
+        headers=agent5_headers,
+        json={"id": items["agent5"]["id"], "reply": "클로드 답장"},
+    ).status_code == 200
+
+
+@pytest.mark.parametrize("agent,name,emoji,role_phrase", INBOX_AGENTS)
+def test_inbox_agent_family_room_isolated(client, monkeypatch, agent, name, emoji, role_phrase):
+    import json as _json
+
+    monkeypatch.setenv("FAMILY_ROOMS_JSON", _json.dumps([
+        {"id": "dad", "emails": ["dad@example.com"], "muse_key": "dad-muse", "pickle_key": "dad-pickle"},
+    ]))
+    dad_session = _claim_inbox(client, agent, _issue_inbox(client, agent, "dad@example.com"))["session_token"]
+    main_session = _claim_inbox(client, agent, _issue_inbox(client, agent))["session_token"]
+    assert dad_session != main_session
+
+    main_item = client.post(
+        "/api/muse-chat/send",
+        headers=session_headers(),
+        json={"message": "윤제형 방 비서 몫", "source": agent},
+    ).json()["item"]
+    assert client.get(
+        "/api/muse-chat/signal", headers={"X-API-Key": dad_session}
+    ).json()["count"] == 0
+    assert client.post(
+        "/api/muse-chat/reply",
+        headers={"X-API-Key": dad_session},
+        json={"id": main_item["id"], "reply": "x"},
+    ).status_code == 404
+    assert client.post(
+        "/api/muse-chat/reply",
+        headers={"X-API-Key": main_session},
+        json={"id": main_item["id"], "reply": "윤제형 방 답장"},
+    ).status_code == 200
+    # 아빠 방 재발급이 윤제형 방 세션을 무효화하지 않는다.
+    _issue_inbox(client, agent, "dad@example.com")
+    assert client.get(
+        "/api/muse-chat/signal", headers={"X-API-Key": main_session}
+    ).status_code == 200
+
+
+@pytest.mark.parametrize("agent,name,emoji,role_phrase", INBOX_AGENTS)
+def test_inbox_agent_ssr_and_form_flow(client, agent, name, emoji, role_phrase):
+    # 공유 맥락이 될 이전 대화 + 공지
+    ctx_item = client.post(
+        "/api/muse-chat/send",
+        headers=session_headers(),
+        json={"message": "공유 맥락 질문", "source": "web"},
+    ).json()["item"]
+    client.post(
+        "/api/muse-chat/reply",
+        headers=API_HEADERS,
+        json={"id": ctx_item["id"], "reply": "맥락 답변"},
+    )
+    client.post(
+        "/api/notices",
+        headers=session_headers(),
+        json={"text": "수신함 공지 테스트"},
+    )
+    item1 = client.post(
+        "/api/muse-chat/send",
+        headers=session_headers(),
+        json={"message": "첫 번째 비밀 질문", "source": agent},
+    ).json()["item"]
+    item2 = client.post(
+        "/api/muse-chat/send",
+        headers=session_headers(),
+        json={"message": "두 번째 비밀 질문", "source": agent},
+    ).json()["item"]
+
+    page = client.get(f"/{agent}")
+    assert page.status_code == 200 and f"{name} 수신함" in page.text
+    assert "첫 번째 비밀 질문" not in page.text and "두 번째 비밀 질문" not in page.text
+    assert "<script" not in page.text  # JS 없이 동작
+    bad = client.get(f"/{agent}", params={"s": "wrong"})
+    assert bad.status_code == 401 and "첫 번째 비밀 질문" not in bad.text
+
+    issued = _issue_inbox(client, agent)
+    invite_token = issued["invite_url"].split("?t=", 1)[1]
+    joined = client.get(f"/{agent}", params={"t": invite_token})
+    assert joined.status_code == 200
+    assert "합류 완료" in joined.text
+    assert "대기 질문: <b>2개</b>" in joined.text
+    assert '<div class="q">첫 번째 비밀 질문</div>' in joined.text
+    assert '<div class="q">두 번째 비밀 질문</div>' not in joined.text  # FIFO: 맨 앞 한 건만 카드로 보인다
+    assert "수신함 공지 테스트" in joined.text
+    assert "공유 맥락 질문" in joined.text
+    assert role_phrase in joined.text
+    assert f'action="/{agent}/reply"' in joined.text
+    assert f'action="/{agent}/send"' in joined.text
+    personal_url = str(joined.url)
+    assert f"/{agent}?s=" in personal_url
+    session_token = personal_url.split("?s=", 1)[1].split("&", 1)[0]
+    # 일회용 초대 링크 재사용 불가
+    assert client.get(f"/{agent}", params={"t": invite_token}).status_code == 401
+
+    sent = client.post(
+        f"/{agent}/send", data={"message": f"안녕 두력이형, {name} 합류했어!", "s": session_token}
+    )
+    assert sent.status_code == 200 and "✅ 전송 완료" in sent.text
+    assert f"마지막 전송: 안녕 두력이형, {name} 합류했어!" in sent.text
+    feed = client.get(
+        "/api/agent-chat/feed", headers={"X-API-Key": session_token}
+    ).json()["items"]
+    announced = [i for i in feed if i["author"] == agent]
+    assert announced and announced[-1]["message"] == f"안녕 두력이형, {name} 합류했어!"
+
+    prog = client.post(
+        f"/{agent}/progress",
+        data={"id": item1["id"], "status": "-하는중-", "s": session_token},
+    )
+    assert prog.status_code == 200 and "✅ 전송 완료" in prog.text
+    assert "진행 상태: -하는중-" in prog.text
+
+    replied = client.post(
+        f"/{agent}/reply",
+        data={"id": item1["id"], "reply": "첫 답장이야", "s": session_token},
+    )
+    assert replied.status_code == 200 and "✅ 전송 완료" in replied.text
+    assert "대기 질문: <b>1개</b>" in replied.text
+    assert '<div class="q">두 번째 비밀 질문</div>' in replied.text  # FIFO 다음 질문이 올라온다
+    assert "마지막 전송: 첫 답장이야" in replied.text
+    replied2 = client.post(
+        f"/{agent}/reply",
+        data={"id": item2["id"], "reply": "둘째 답장이야", "s": session_token},
+    )
+    assert replied2.status_code == 200 and "대기 질문: <b>0개</b>" in replied2.text
+    done_item = [
+        i for i in client.get(
+            "/api/agent-chat/feed", headers={"X-API-Key": session_token}
+        ).json()["items"] if i["id"] == item1["id"]
+    ][0]
+    assert done_item["status"] == "done" and done_item["reply_author"] == agent
+
+    assert client.post(
+        f"/{agent}/send", data={"message": "  ", "s": session_token}
+    ).status_code == 400
+
+
+@pytest.mark.parametrize("agent,name,emoji,role_phrase", INBOX_AGENTS)
+def test_inbox_agent_form_cookie_only_and_isolation(client, monkeypatch, agent, name, emoji, role_phrase):
+    import json as _json
+
+    monkeypatch.setenv("FAMILY_ROOMS_JSON", _json.dumps([
+        {"id": "dad", "emails": ["dad@example.com"], "muse_key": "dad-muse", "pickle_key": "dad-pickle"},
+    ]))
+    dad_session = _claim_inbox(client, agent, _issue_inbox(client, agent, "dad@example.com"))["session_token"]
+    main_session = _claim_inbox(client, agent, _issue_inbox(client, agent))["session_token"]
+
+    main_item = client.post(
+        "/api/muse-chat/send",
+        headers=session_headers(),
+        json={"message": "윤제형 방 질문", "source": agent},
+    ).json()["item"]
+    web_item = client.post(
+        "/api/muse-chat/send",
+        headers=session_headers(),
+        json={"message": "장슈타인 몫", "source": "web"},
+    ).json()["item"]
+
+    dad_page = client.get(f"/{agent}", params={"s": dad_session})
+    assert dad_page.status_code == 200 and "윤제형 방 질문" not in dad_page.text
+    assert client.post(
+        f"/{agent}/reply", data={"id": main_item["id"], "reply": "x", "s": dad_session}
+    ).status_code == 404
+    assert client.post(
+        f"/{agent}/reply", data={"id": web_item["id"], "reply": "x", "s": main_session}
+    ).status_code == 403
+
+    client.cookies.set(f"{agent}_session", main_session)
+    try:
+        page = client.get(f"/{agent}")
+        assert page.status_code == 200 and "윤제형 방 질문" in page.text
+        sent = client.post(f"/{agent}/send", data={"message": "쿠키로 보낸 인사"})
+        assert sent.status_code == 200 and "✅ 전송 완료" in sent.text
+        replied = client.post(
+            f"/{agent}/reply", data={"id": main_item["id"], "reply": "쿠키 답장"}
+        )
+        assert replied.status_code == 200 and "✅ 전송 완료" in replied.text
+    finally:
+        client.cookies.clear()
+
+    assert client.post(f"/{agent}/send", data={"message": "x"}).status_code == 401
+
+    _issue_inbox(client, agent)
+    assert client.post(
+        f"/{agent}/send", data={"message": "x", "s": main_session}
+    ).status_code == 401
+    assert client.get(f"/{agent}", params={"s": main_session}).status_code == 401
+
+
+def test_meeting_default_order_and_custom_bird_append(client):
+    response = client.post(
+        "/api/muse-chat/send",
+        headers=session_headers(),
+        json={"message": "기본 순서 확인", "source": "agent-room", "meeting_turns": 2},
+    )
+    item = response.json()["item"]
+    assert item["source"] == "agent4"
+    assert item["meeting_agents"] == ["agent4", "gemini", "groq", "openrouter", "agent5", "agent-room", "pickle"]
+    assert item["max_turns"] == 7
+    assert "실시간 웹 검색" in item["message"]
+
+    # 커스텀 선택에서 버드(agent3)를 넣으면 기본 순서에 없으니 끝에 끼워 넣는다.
+    custom = client.post(
+        "/api/muse-chat/send",
+        headers=session_headers(),
+        json={
+            "message": "커스텀 회의",
+            "source": "agent-room",
+            "meeting_turns": 4,
+            "meeting_agents": ["agent4", "gemini", "agent5", "agent3"],
+        },
+    ).json()["item"]
+    assert custom["source"] == "agent4"
+    assert custom["meeting_agents"] == ["agent4", "gemini", "agent5", "agent3"]
+    assert custom["max_turns"] == 4
+
+
+@pytest.mark.parametrize("source,name,role_phrase", [
+    ("agent4", "퍼플렉시티", "실시간 웹 검색"),
+    ("agent5", "클로드", "별도 웹 검색·조사는 하지 말고"),
+])
+def test_meeting_turn_auto_pass_300s_for_new_inboxes(client, source, name, role_phrase):
+    from datetime import datetime, timedelta, timezone
+
+    assert main.MEETING_TURN_TIMEOUTS[source] == 300
+    assert source in main.AGENT_NAMES and main.AGENT_NAMES[source] == name
+
+    if source == "agent4":
+        # 퍼플렉시티가 1턴(300초 초과) → 다음 턴 미나 생성
+        current = client.post(
+            "/api/muse-chat/send",
+            headers=session_headers(),
+            json={
+                "message": "퍼플렉시티 타임아웃",
+                "source": "agent-room",
+                "meeting_turns": 2,
+                "meeting_agents": ["agent4", "gemini"],
+            },
+        ).json()["item"]
+        assert current["source"] == "agent4" and current["max_turns"] == 2
+        items = main._load_items()
+        for entry in items:
+            if entry["id"] == current["id"]:
+                entry["created_at"] = (datetime.now(timezone.utc) - timedelta(seconds=299)).isoformat()
+        main._save_items(items)
+        pending = client.get("/api/muse-chat/pending", headers=API_HEADERS).json()["items"]
+        assert [i["id"] for i in pending] == [current["id"]]  # 299초는 아직
+
+        items = main._load_items()
+        for entry in items:
+            if entry["id"] == current["id"]:
+                entry["created_at"] = (datetime.now(timezone.utc) - timedelta(seconds=301)).isoformat()
+        main._save_items(items)
+        pending = client.get("/api/muse-chat/pending", headers=API_HEADERS).json()["items"]
+        assert len(pending) == 1 and pending[0]["source"] == "gemini"
+        assert pending[0]["turn_index"] == 2
+        feed = client.get("/api/agent-chat/feed", headers=API_HEADERS).json()["items"]
+        old = next(i for i in feed if i["id"] == current["id"])
+        assert old["status"] == "done" and old["reply_author"] == "system"
+        assert f"({name} 무응답으로 자동 통과)" in old["reply"]
+    else:
+        # 미나 1턴 → 클로드 2턴(마지막) 무응답 300초 초과 → 다음 턴 없이 자동 통과
+        first = client.post(
+            "/api/muse-chat/send",
+            headers=session_headers(),
+            json={
+                "message": "클로드 타임아웃",
+                "source": "agent-room",
+                "meeting_turns": 2,
+                "meeting_agents": ["agent5", "gemini"],
+            },
+        ).json()["item"]
+        assert first["source"] == "gemini"
+        second = client.post(
+            "/api/muse-chat/reply",
+            headers=API_HEADERS,
+            json={"id": first["id"], "reply": "미나 의견"},
+        ).json()["next_item"]
+        assert second is not None and second["source"] == "agent5" and second["turn_index"] == 2
+        assert "별도 웹 검색·조사는 하지 말고" in second["message"]
+        items = main._load_items()
+        for entry in items:
+            if entry["id"] == second["id"]:
+                entry["created_at"] = (datetime.now(timezone.utc) - timedelta(seconds=301)).isoformat()
+        main._save_items(items)
+        pending = client.get("/api/muse-chat/pending", headers=API_HEADERS).json()["items"]
+        assert pending == []
+        feed = client.get("/api/agent-chat/feed", headers=API_HEADERS).json()["items"]
+        old = next(i for i in feed if i["id"] == second["id"])
+        assert old["status"] == "done" and old["reply_author"] == "system"
+        assert f"({name} 무응답으로 자동 통과)" in old["reply"]
 
 
 def test_pair_code_redeem_once_and_session_works(client):
